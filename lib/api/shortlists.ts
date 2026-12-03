@@ -18,6 +18,7 @@ import {
     type ShortlistProcessContext,
 } from '../shortlistClientFields';
 import { mergePsycholaboralInventory } from '../psycholaboralUtils';
+import { parseShortlistMarks, sameMarkAuthor } from '../shortlistPeople';
 import type {
     Shortlist,
     ShortlistActor,
@@ -28,6 +29,7 @@ import type {
     ShortlistDocument,
     ShortlistEvent,
     ShortlistEventType,
+    ShortlistMarkKey,
     ShortlistMember,
     ShortlistTestSummary,
     UserAlert,
@@ -331,6 +333,7 @@ function dbToMember(row: Record<string, unknown>): ShortlistMember {
         rejectedAt: textOf(row.rejected_at) || undefined,
         addedByName: textOf(row.added_by_name) || undefined,
         addedAt: textOf(row.added_at),
+        marks: parseShortlistMarks(row.marks),
     };
 }
 
@@ -474,14 +477,21 @@ async function requireOpen(shortlistId: string): Promise<void> {
 
 async function loadRoom(shortlist: Shortlist): Promise<{ members: ShortlistMember[]; events: ShortlistEvent[] }> {
     const memberRows: Record<string, unknown>[] = [];
+    let memberColumns = `${SHORTLIST_MEMBER_COLUMNS}, marks`;
     for (let from = 0; from < 200; from += 50) {
         const page = await supabase
             .from('shortlist_members')
-            .select(SHORTLIST_MEMBER_COLUMNS)
+            .select(memberColumns)
             .eq('shortlist_id', shortlist.id)
             .eq('app_name', APP_NAME)
             .order('added_at', { ascending: true })
             .range(from, from + 49);
+        if (page.error && memberColumns.includes('marks') && isMissingColumnError(page.error)) {
+            memberColumns = SHORTLIST_MEMBER_COLUMNS;
+            from = -50;
+            memberRows.length = 0;
+            continue;
+        }
         throwIfMissing(page.error);
         if (page.error) throw new Error(page.error.message);
         const rows = (page.data || []) as unknown as Record<string, unknown>[];
@@ -891,6 +901,7 @@ export const shortlistsApi = {
         input: {
             modality: 'presencial' | 'virtual';
             place: string;
+            meetingLink?: string;
             slots: { date: string; start: string; end: string }[];
         },
         actor: ShortlistActor
@@ -898,13 +909,14 @@ export const shortlistsApi = {
         const slots = input.slots.filter(slot => slot.date && slot.start && slot.end);
         if (slots.length === 0) throw new Error('Indique al menos una fecha con hora de inicio y fin.');
         const place = input.place.trim();
+        const meetingLink = input.modality === 'virtual' ? (input.meetingLink || '').trim() : '';
         if (input.modality === 'presencial' && !place) throw new Error('Indique la dirección de la entrevista.');
         await requireOpen(shortlistId);
         const modalityLabel = input.modality === 'virtual' ? 'Virtual' : 'Presencial';
         const when = slots
             .map(slot => `${slot.date} ${slot.start}–${slot.end}`)
             .join('\n');
-        const body = ['Disponibilidad de la sala', modalityLabel, place, when].filter(Boolean).join('\n');
+        const body = ['Disponibilidad de la sala', modalityLabel, place, meetingLink, when].filter(Boolean).join('\n');
         await insertEvent({
             shortlistId,
             eventType: 'comment',
@@ -914,6 +926,7 @@ export const shortlistsApi = {
                 kind: 'interview',
                 modality: input.modality,
                 place,
+                meetingLink,
                 slots,
             },
         });
@@ -924,6 +937,7 @@ export const shortlistsApi = {
         input: {
             modality: 'presencial' | 'virtual';
             place: string;
+            meetingLink?: string;
             date: string;
             start: string;
             end: string;
@@ -933,11 +947,12 @@ export const shortlistsApi = {
         if (!input.date || !input.start || !input.end) throw new Error('Indique fecha, hora de inicio y hora de fin.');
         if (input.end <= input.start) throw new Error('La hora de fin debe ser posterior a la de inicio.');
         const place = input.place.trim();
+        const meetingLink = input.modality === 'virtual' ? (input.meetingLink || '').trim() : '';
         if (input.modality === 'presencial' && !place) throw new Error('Indique la dirección de la cita.');
         const member = await readMember(memberId);
         await requireOpen(member.shortlistId);
         const modalityLabel = input.modality === 'virtual' ? 'Virtual' : 'Presencial';
-        const body = [`Cita final · ${modalityLabel}`, place, `${input.date} ${input.start}–${input.end}`].filter(Boolean).join('\n');
+        const body = [`Cita final · ${modalityLabel}`, place, meetingLink, `${input.date} ${input.start}–${input.end}`].filter(Boolean).join('\n');
         await insertEvent({
             shortlistId: member.shortlistId,
             memberId,
@@ -950,9 +965,35 @@ export const shortlistsApi = {
                 candidateName: member.candidate?.name || 'Candidato',
                 modality: input.modality,
                 place,
+                meetingLink,
                 slots: [{ date: input.date, start: input.start, end: input.end }],
             },
         });
+    },
+
+    async toggleMark(memberId: string, key: ShortlistMarkKey, actor: ShortlistActor): Promise<void> {
+        const member = await readMember(memberId);
+        await requireOpen(member.shortlistId);
+        const current = member.marks || [];
+        const mine = (mark: (typeof current)[number]) => mark.key === key && sameMarkAuthor(mark, actor);
+        const next = current.some(mine)
+            ? current.filter(mark => !mine(mark))
+            : [...current, {
+                key,
+                actorName: actor.actorName,
+                actorUserId: actor.actorUserId,
+                actorType: actor.actorType,
+                at: new Date().toISOString(),
+            }];
+        const { error } = await supabase
+            .from('shortlist_members')
+            .update({ marks: next, updated_at: new Date().toISOString() })
+            .eq('id', memberId)
+            .eq('app_name', APP_NAME);
+        if (error && isMissingColumnError(error)) {
+            throw new Error('Falta actualizar la sala para guardar clasificaciones. Ejecute la migración de shortlists.');
+        }
+        if (error) throw new Error(error.message);
     },
 
     async clientAlertsFor(userId: string): Promise<UserAlert[]> {
@@ -1056,12 +1097,21 @@ export const shortlistsApi = {
 };
 
 async function readMember(memberId: string): Promise<ShortlistMember> {
-    const { data, error } = await supabase
+    let result = await supabase
         .from('shortlist_members')
-        .select(SHORTLIST_MEMBER_COLUMNS)
+        .select(`${SHORTLIST_MEMBER_COLUMNS}, marks`)
         .eq('id', memberId)
         .eq('app_name', APP_NAME)
         .maybeSingle();
+    if (result.error && isMissingColumnError(result.error)) {
+        result = await supabase
+            .from('shortlist_members')
+            .select(SHORTLIST_MEMBER_COLUMNS)
+            .eq('id', memberId)
+            .eq('app_name', APP_NAME)
+            .maybeSingle();
+    }
+    const { data, error } = result;
     throwIfMissing(error);
     if (error) throw new Error(error.message);
     if (!data) throw new Error('El candidato ya no está en la sala.');

@@ -110,6 +110,8 @@ END $$;
 
 ALTER TABLE public.shortlists ADD COLUMN IF NOT EXISTS client_fields JSONB;
 
+ALTER TABLE public.shortlist_members ADD COLUMN IF NOT EXISTS marks JSONB NOT NULL DEFAULT '[]'::jsonb;
+
 SELECT table_name
 FROM information_schema.tables
 WHERE table_schema = 'public'

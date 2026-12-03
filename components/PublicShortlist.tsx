@@ -184,6 +184,10 @@ export const PublicShortlist: React.FC = () => {
                     onSetAvailability={proposal => {
                         void run(() => shortlistsApi.setAvailability(room.shortlist.id, proposal, { actorType: 'client', actorName: 'Cliente' }));
                     }}
+                    viewer={{ actorType: 'client', actorName: 'Cliente' }}
+                    onToggleMark={(memberId, key) => {
+                        void run(() => shortlistsApi.toggleMark(memberId, key, { actorType: 'client', actorName: 'Cliente' }));
+                    }}
                 />
             </main>
         </div>

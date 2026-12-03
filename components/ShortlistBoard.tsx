@@ -12,7 +12,8 @@ import {
 } from '../lib/shortlists';
 import { openAttachment } from '../lib/openAttachment';
 import { downloadShortlistDocument, isGoogleDriveFileUrl } from '../lib/api/shortlistDocuments';
-import type { Shortlist, ShortlistColumnKey, ShortlistDocument, ShortlistEvent, ShortlistMember } from '../types';
+import { actorTone, meetingHref, sameMarkAuthor, SHORTLIST_MARKS } from '../lib/shortlistPeople';
+import type { Shortlist, ShortlistActor, ShortlistColumnKey, ShortlistDocument, ShortlistEvent, ShortlistMark, ShortlistMarkKey, ShortlistMember } from '../types';
 
 interface ShortlistBoardProps {
     shortlist: Shortlist;
@@ -30,17 +31,21 @@ interface ShortlistBoardProps {
     onConfirmAppointment?: (memberId: string, appointment: FinalAppointment) => void;
     onRemove?: (memberId: string) => void;
     onOpenProcess?: (processId: string) => void;
+    onToggleMark?: (memberId: string, key: ShortlistMarkKey) => void;
+    viewer?: ShortlistActor;
 }
 
 export interface InterviewProposal {
     modality: 'presencial' | 'virtual';
     place: string;
+    meetingLink?: string;
     slots: { date: string; start: string; end: string }[];
 }
 
 export interface FinalAppointment {
     modality: 'presencial' | 'virtual';
     place: string;
+    meetingLink?: string;
     date: string;
     start: string;
     end: string;
@@ -94,6 +99,8 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     onConfirmAppointment,
     onRemove,
     onOpenProcess,
+    onToggleMark,
+    viewer,
 }) => {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -176,7 +183,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                     </div>
                 </div>
             )}
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_520px] gap-4 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_680px] gap-4 items-start">
             <div className={`space-y-4 min-w-0 ${phone && phonePane !== 'board' ? 'hidden' : ''}`}>
                 <div className={phone ? '' : 'grid grid-cols-1 md:grid-cols-3 gap-3'}>
                     {SHORTLIST_COLUMNS.map(column => {
@@ -215,6 +222,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                             className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-pointer hover:border-primary-300"
                                         >
                                             <p className="font-medium text-gray-900 text-sm">{memberName(member)}</p>
+                                            <MarkStrip marks={member.marks} />
                                             <CardOrigin candidate={member.candidate} />
                                             <p className="text-xs text-gray-500 mt-1 truncate">
                                                 {member.sourceProcessTitle || 'Proceso'}
@@ -273,6 +281,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                     <div className="min-w-0">
                                         <button type="button" onClick={() => setSelectedId(member.id)} className="text-left">
                                             <span className="text-sm font-medium text-gray-800">{memberName(member)}</span>
+                                            <MarkStrip marks={member.marks} />
                                             <span className="block text-xs text-gray-500">{presentedAgeLabel(member.addedAt)}</span>
                                             <span className="block text-xs text-gray-500">{member.rejectionReason}</span>
                                         </button>
@@ -358,6 +367,9 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                     onRemove={onRemove ? () => onRemove(selected.id) : undefined}
                     onOpenProcess={selected.sourceProcessId && onOpenProcess ? () => onOpenProcess(selected.sourceProcessId as string) : undefined}
                     onOpenDocument={doc => openShortlistDocument(shortlist, doc)}
+                    marks={selected.marks}
+                    viewer={viewer}
+                    onToggleMark={onToggleMark ? key => onToggleMark(selected.id, key) : undefined}
                 />
             )}
         </div>
@@ -401,7 +413,10 @@ const MemberPanel: React.FC<{
     onRemove?: () => void;
     onOpenProcess?: () => void;
     onOpenDocument: (doc: ShortlistDocument) => Promise<void>;
-}> = ({ member, comments, mode, closed, busy, showProfile, showDocuments, readOnly, onLocked, onClose, onMove, onReject, onComment, interviews, onRemove, onOpenProcess, onOpenDocument }) => {
+    marks?: ShortlistMark[];
+    viewer?: ShortlistActor;
+    onToggleMark?: (key: ShortlistMarkKey) => void;
+}> = ({ member, comments, mode, closed, busy, showProfile, showDocuments, readOnly, onLocked, onClose, onMove, onReject, onComment, interviews, onRemove, onOpenProcess, onOpenDocument, marks, viewer, onToggleMark }) => {
     const [comment, setComment] = useState('');
     const [reason, setReason] = useState('');
     const [rejecting, setRejecting] = useState(false);
@@ -549,15 +564,26 @@ const MemberPanel: React.FC<{
                         </p>
                     )}
 
+                    <MarkPicker
+                        marks={marks}
+                        viewer={viewer}
+                        disabled={closed || !onToggleMark}
+                        onToggle={key => {
+                            if (readOnly) {
+                                onLocked?.();
+                                setBlockedNote('No se guardó. Esta vista solo verifica la interfaz.');
+                                return;
+                            }
+                            onToggleMark?.(key);
+                        }}
+                    />
+
                     <section>
                         <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Comentarios</h3>
                         <ul className="space-y-2 mb-2">
                             {comments.length === 0 && <li className="text-xs text-gray-400">Sin comentarios.</li>}
                             {comments.map(event => (
-                                <li key={event.id} className="text-sm bg-gray-50 rounded-lg px-3 py-2">
-                                    <p className="text-gray-800 whitespace-pre-wrap">{event.body}</p>
-                                    <p className="text-[11px] text-gray-400 mt-1">{event.actorName || 'Cliente'} · {formatShortlistWhen(event.createdAt)}</p>
-                                </li>
+                                <CommentBubble key={event.id} event={event} />
                             ))}
                         </ul>
                         {!closed && member.status === 'active' && (
@@ -642,6 +668,83 @@ const MemberPanel: React.FC<{
     );
 };
 
+const CommentBubble: React.FC<{ event: ShortlistEvent }> = ({ event }) => {
+    const name = event.actorName || (event.actorType === 'client' ? 'Cliente' : 'Equipo');
+    const tone = actorTone(name);
+    return (
+        <li className="text-sm rounded-lg px-3 py-2 border-l-4" style={{ backgroundColor: tone.bg, borderLeftColor: tone.border }}>
+            <p className="text-[11px] font-semibold" style={{ color: tone.fg }}>{name}</p>
+            <p className="text-gray-900 whitespace-pre-wrap mt-0.5">{event.body}</p>
+            <p className="text-[11px] mt-1" style={{ color: tone.fg }}>{formatShortlistWhen(event.createdAt)}</p>
+        </li>
+    );
+};
+
+const MarkStrip: React.FC<{ marks?: ShortlistMark[] }> = ({ marks }) => {
+    const list = marks || [];
+    if (list.length === 0) return null;
+    return (
+        <div className="flex flex-wrap gap-1 mt-1">
+            {SHORTLIST_MARKS.map(def => {
+                const people = list.filter(mark => mark.key === def.key);
+                if (people.length === 0) return null;
+                const names = people.map(mark => mark.actorName).join(', ');
+                return (
+                    <span key={def.key} className="inline-flex items-center gap-0.5" title={`${def.label}: ${names}`}>
+                        {people.map(mark => {
+                            const tone = actorTone(mark.actorName);
+                            return (
+                                <span
+                                    key={`${mark.actorType}-${mark.actorUserId || mark.actorName}`}
+                                    title={`${def.label} · ${mark.actorName}`}
+                                    className="inline-flex items-center justify-center w-6 h-6 rounded-full text-sm leading-none border border-white"
+                                    style={{ backgroundColor: tone.bg }}
+                                >
+                                    {def.emoji}
+                                </span>
+                            );
+                        })}
+                        {people.length > 1 && <span className="text-[10px] font-semibold text-gray-500">{people.length}</span>}
+                    </span>
+                );
+            })}
+        </div>
+    );
+};
+
+const MarkPicker: React.FC<{
+    marks?: ShortlistMark[];
+    viewer?: ShortlistActor;
+    disabled?: boolean;
+    onToggle: (key: ShortlistMarkKey) => void;
+}> = ({ marks, viewer, disabled, onToggle }) => (
+    <section>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Clasificación</h3>
+        <div className="flex flex-wrap gap-1.5">
+            {SHORTLIST_MARKS.map(def => {
+                const people = (marks || []).filter(mark => mark.key === def.key);
+                const mine = viewer ? people.some(mark => sameMarkAuthor(mark, viewer)) : false;
+                const names = people.map(mark => mark.actorName).join(', ');
+                return (
+                    <button
+                        key={def.key}
+                        type="button"
+                        disabled={disabled}
+                        title={names ? `${def.label}: ${names}` : def.label}
+                        onClick={() => onToggle(def.key)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs disabled:opacity-50 ${mine ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700'}`}
+                    >
+                        <span>{def.emoji}</span>
+                        <span>{def.label}</span>
+                        {people.length > 0 && <span className={mine ? 'text-white/80' : 'text-gray-400'}>{people.length}</span>}
+                    </button>
+                );
+            })}
+        </div>
+        {(marks || []).length > 0 && <MarkStrip marks={marks} />}
+    </section>
+);
+
 const CardOrigin: React.FC<{ candidate?: { age?: number; city?: string; district?: string } }> = ({ candidate }) => {
     const bits = [
         candidate?.age !== undefined ? `${candidate.age} años` : '',
@@ -677,10 +780,7 @@ const RoomThread: React.FC<{
             <ul className="flex-1 overflow-y-auto p-3 space-y-2">
                 {comments.length === 0 && <li className="text-xs text-gray-400">Todavía no hay comentarios de la sala. Aquí se responden el cliente y el equipo.</li>}
                 {comments.map(event => (
-                    <li key={event.id} className="text-sm bg-gray-50 rounded-lg px-3 py-2">
-                        <p className="text-gray-800 whitespace-pre-wrap">{event.body}</p>
-                        <p className="text-[11px] text-gray-400 mt-1">{event.actorName || 'Cliente'} · {formatShortlistWhen(event.createdAt)}</p>
-                    </li>
+                    <CommentBubble key={event.id} event={event} />
                 ))}
             </ul>
             {!closed && (
@@ -725,7 +825,10 @@ const PersonAgenda: React.FC<{ interviews: ShortlistEvent[] }> = ({ interviews }
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-800 mb-1">Rangos del cliente</h3>
                     <ul className="space-y-1">
                         {ranges.map(event => (
-                            <li key={event.id} className="text-sm bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 whitespace-pre-wrap">{event.body}</li>
+                            <li key={event.id} className="text-sm bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                <p className="whitespace-pre-wrap">{event.body}</p>
+                                <MeetingLink value={linkFromEvent(event)} />
+                            </li>
                         ))}
                     </ul>
                 </div>
@@ -735,7 +838,10 @@ const PersonAgenda: React.FC<{ interviews: ShortlistEvent[] }> = ({ interviews }
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-indigo-800 mb-1">Cita final</h3>
                     <ul className="space-y-1">
                         {citas.map(event => (
-                            <li key={event.id} className="text-sm bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2 whitespace-pre-wrap">{event.body}</li>
+                            <li key={event.id} className="text-sm bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+                                <p className="whitespace-pre-wrap">{event.body}</p>
+                                <MeetingLink value={linkFromEvent(event)} />
+                            </li>
                         ))}
                     </ul>
                 </div>
@@ -752,6 +858,7 @@ const InterviewForm: React.FC<{
 }> = ({ busy, readOnly, onLocked, onSubmit }) => {
     const [modality, setModality] = useState<'presencial' | 'virtual'>('presencial');
     const [place, setPlace] = useState('');
+    const [meetingLink, setMeetingLink] = useState('');
     const [slots, setSlots] = useState([{ date: '', start: '', end: '' }]);
     const [blockedNote, setBlockedNote] = useState('');
     return (
@@ -767,8 +874,9 @@ const InterviewForm: React.FC<{
                         setBlockedNote('No se guardó. Esta vista solo verifica la interfaz.');
                         return;
                     }
-                    onSubmit({ modality, place, slots });
+                    onSubmit({ modality, place, meetingLink, slots });
                     setPlace('');
+                    setMeetingLink('');
                     setSlots([{ date: '', start: '', end: '' }]);
                 }}
             >
@@ -779,9 +887,17 @@ const InterviewForm: React.FC<{
                 <input
                     value={place}
                     onChange={event => setPlace(event.target.value)}
-                    placeholder={modality === 'presencial' ? 'Dirección' : 'Enlace o indicación'}
+                    placeholder={modality === 'presencial' ? 'Dirección' : 'Indicación, si hace falta'}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
                 />
+                {modality === 'virtual' && (
+                    <input
+                        value={meetingLink}
+                        onChange={event => setMeetingLink(event.target.value)}
+                        placeholder="Enlace de la reunión"
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white"
+                    />
+                )}
                 {slots.map((slot, index) => (
                     <div key={index} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <input type="date" value={slot.date} onChange={event => setSlots(current => current.map((item, i) => i === index ? { ...item, date: event.target.value } : item))} className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
@@ -811,11 +927,29 @@ interface AgendaBlock {
     startMin: number;
     endMin: number;
     detail: string;
+    meetingLink: string;
 }
 
 const DAY_START = 8 * 60;
 const DAY_END = 19 * 60;
-const HOUR_PX = 36;
+const HOUR_PX = 48;
+
+function linkFromEvent(event: ShortlistEvent): string {
+    const link = typeof event.payload?.meetingLink === 'string' ? event.payload.meetingLink.trim() : '';
+    if (link) return link;
+    const place = typeof event.payload?.place === 'string' ? event.payload.place.trim() : '';
+    return /^https?:\/\//i.test(place) ? place : '';
+}
+
+const MeetingLink: React.FC<{ value: string }> = ({ value }) => {
+    const href = meetingHref(value);
+    if (!value) return null;
+    return href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="mt-1 block text-xs text-primary-700 hover:underline break-all">{value}</a>
+    ) : (
+        <p className="mt-1 text-xs text-gray-600 break-all">{value}</p>
+    );
+};
 
 function minutesOf(value: string): number {
     const [hour, minute] = value.split(':').map(part => Number(part));
@@ -889,6 +1023,8 @@ function agendaBlocks(events: ShortlistEvent[], members: ShortlistMember[]): Age
                 : (event.memberId && names.get(event.memberId)) || 'Candidato';
         const modality = event.payload?.modality === 'virtual' ? 'Virtual' : event.payload?.modality === 'presencial' ? 'Presencial' : '';
         const place = typeof event.payload?.place === 'string' ? event.payload.place : '';
+        const meetingLink = linkFromEvent(event);
+        const placeText = meetingLink && place === meetingLink ? '' : place;
         slots.forEach((slot, index) => {
             const row = slot && typeof slot === 'object' ? slot as { date?: string; start?: string; end?: string } : {};
             if (!row.date || !row.start || !row.end) return;
@@ -899,7 +1035,8 @@ function agendaBlocks(events: ShortlistEvent[], members: ShortlistMember[]): Age
                 date: row.date,
                 startMin: minutesOf(row.start),
                 endMin: minutesOf(row.end),
-                detail: [modality, place].filter(Boolean).join(' · '),
+                detail: [modality, placeText].filter(Boolean).join(' · '),
+                meetingLink,
             });
         });
     }
@@ -922,6 +1059,8 @@ const WeekAgenda: React.FC<{
     const [memberId, setMemberId] = useState(members.find(member => member.status === 'active')?.id || '');
     const [modality, setModality] = useState<'presencial' | 'virtual'>('presencial');
     const [place, setPlace] = useState('');
+    const [meetingLink, setMeetingLink] = useState('');
+    const [look, setLook] = useState<AgendaBlock | null>(null);
     const [date, setDate] = useState('');
     const [start, setStart] = useState('');
     const [end, setEnd] = useState('');
@@ -981,6 +1120,7 @@ const WeekAgenda: React.FC<{
                                 <li key={block.id} className={`rounded-lg px-3 py-2 border-l-4 ${appointment ? 'bg-indigo-50 border-indigo-600' : 'bg-amber-50 border-amber-400'}`}>
                                     <p className="text-sm font-medium text-gray-900">{clock(block.startMin)}–{clock(block.endMin)} · {block.name}</p>
                                     {block.detail && <p className="text-xs text-gray-600 mt-0.5">{block.detail}</p>}
+                                    <MeetingLink value={block.meetingLink} />
                                     {appointment && (
                                         <p className={`text-[11px] mt-1 ${inside ? 'text-amber-800' : 'text-red-700'}`}>
                                             {inside ? 'Cae dentro de la disponibilidad' : 'Fuera de la disponibilidad de ese día'}
@@ -1022,11 +1162,12 @@ const WeekAgenda: React.FC<{
                             return (
                                 <div
                                     key={block.id}
-                                    title={`${block.name}${block.detail ? ` · ${block.detail}` : ''}`}
+                                    title={`${clock(block.startMin)}–${clock(block.endMin)} · ${block.name}`}
+                                    onMouseEnter={() => setLook(block)}
                                     className={`absolute rounded px-0.5 overflow-hidden text-[10px] leading-tight ${appointment ? 'bg-indigo-600 text-white' : 'bg-amber-200/90 text-amber-950 border border-amber-400'}`}
                                     style={{ top, height, ...trackStyle(block.lane, block.lanes, side) }}
                                 >
-                                    <span className="font-medium block truncate">{block.name}</span>
+                                    <span className="font-medium block truncate">{clock(block.startMin)} {block.name}</span>
                                 </div>
                             );
                         };
@@ -1043,6 +1184,7 @@ const WeekAgenda: React.FC<{
                     })}
                 </div>
             </div>
+            <AgendaLook block={look} />
             </>
             )}
             {mode === 'staff' && !closed && onConfirm && (
@@ -1055,8 +1197,9 @@ const WeekAgenda: React.FC<{
                             return;
                         }
                         if (!memberId) return;
-                        onConfirm(memberId, { modality, place, date, start, end });
+                        onConfirm(memberId, { modality, place, meetingLink, date, start, end });
                         setPlace('');
+                        setMeetingLink('');
                         setStart('');
                         setEnd('');
                     }}
@@ -1073,7 +1216,10 @@ const WeekAgenda: React.FC<{
                         <label className="flex items-center gap-1"><input type="radio" checked={modality === 'presencial'} onChange={() => setModality('presencial')} /> Presencial</label>
                         <label className="flex items-center gap-1"><input type="radio" checked={modality === 'virtual'} onChange={() => setModality('virtual')} /> Virtual</label>
                     </div>
-                    <input value={place} onChange={event => setPlace(event.target.value)} placeholder={modality === 'presencial' ? 'Dirección' : 'Enlace'} className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    <input value={place} onChange={event => setPlace(event.target.value)} placeholder={modality === 'presencial' ? 'Dirección' : 'Indicación, si hace falta'} className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    {modality === 'virtual' && (
+                        <input value={meetingLink} onChange={event => setMeetingLink(event.target.value)} placeholder="Enlace de la reunión" className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <input type="date" value={date} onChange={event => setDate(event.target.value)} className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
                         <input type="time" value={start} onChange={event => setStart(event.target.value)} className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
@@ -1090,6 +1236,22 @@ const WeekAgenda: React.FC<{
             {mode === 'client' && (
                 <p className="text-[11px] text-gray-500">Los bloques ámbar son su disponibilidad para toda la sala. Los bloques azules son las citas que confirma Opalo con cada candidato.</p>
             )}
+        </div>
+    );
+};
+
+const AgendaLook: React.FC<{ block: AgendaBlock | null }> = ({ block }) => {
+    if (!block) {
+        return <p className="text-[11px] text-gray-400">Pase el mouse sobre un bloque para ver la agenda completa.</p>;
+    }
+    return (
+        <div className={`rounded-lg border px-3 py-2 text-sm ${block.kind === 'appointment' ? 'border-indigo-200 bg-indigo-50' : 'border-amber-200 bg-amber-50'}`}>
+            <p className="font-medium text-gray-900">{block.name}</p>
+            <p className="text-xs text-gray-600">
+                {clock(block.startMin)}–{clock(block.endMin)} · {block.kind === 'appointment' ? 'Cita final' : 'Disponibilidad'}
+            </p>
+            {block.detail && <p className="text-xs text-gray-700 mt-1">{block.detail}</p>}
+            <MeetingLink value={block.meetingLink} />
         </div>
     );
 };

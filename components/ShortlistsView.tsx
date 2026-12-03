@@ -279,6 +279,8 @@ export const ShortlistsView: React.FC = () => {
                         }
                     }}
                     onOpenProcess={openProcess}
+                    viewer={actor()}
+                    onToggleMark={(memberId, key) => { void run(() => shortlistsApi.toggleMark(memberId, key, actor())); }}
                 />
                 {formModal}
                 {clientPreview && (

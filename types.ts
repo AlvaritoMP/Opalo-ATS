@@ -876,7 +876,18 @@ export interface ShortlistMember {
     rejectedAt?: string;
     addedByName?: string;
     addedAt: string;
+    marks?: ShortlistMark[];
     candidate?: ShortlistCandidateView;
+}
+
+export type ShortlistMarkKey = 'interesante' | 'perfil100' | 'perfil50' | 'no_cumple' | 'revisando' | 'descartado';
+
+export interface ShortlistMark {
+    key: ShortlistMarkKey;
+    actorName: string;
+    actorUserId?: string;
+    actorType: 'staff' | 'client';
+    at: string;
 }
 
 export interface ShortlistEvent {

@@ -853,7 +853,7 @@ async function main() {
             offer_accepted_date: person.offer || null,
             application_started_date: '2026-11-12',
             application_completed_date: '2026-11-12',
-            application_count: person.origin === 'formulario' ? 1 : null,
+            application_count: 1,
             first_application_at: '2026-11-12T13:00:00.000Z',
             registration_origin: person.origin,
             created_by: USER_ID,
