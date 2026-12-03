@@ -19,8 +19,23 @@ ENV NODE_OPTIONS=--dns-result-order=ipv4first \
 # Copy package files
 COPY package.json package-lock.json ./
 
+# esbuild sustituye su launcher por el binario nativo y lo ejecuta al instante.
+# En el overlay de BuildKit eso a veces responde ETXTBSY y tumba todo el npm ci.
+# Los demás scripts de install no hacen falta para el build (core-js y fsevents).
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --no-audit --no-fund
+    npm ci --ignore-scripts --no-audit --no-fund \
+ && installed=0 \
+ && i=1 \
+ && while [ "$i" -le 5 ]; do \
+      if node node_modules/esbuild/install.js; then \
+        installed=1; \
+        break; \
+      fi; \
+      echo "esbuild: binario ocupado, reintento $i"; \
+      i=$((i + 1)); \
+      sleep 1; \
+    done \
+ && [ "$installed" = 1 ]
 
 # Copy source code
 COPY . .
