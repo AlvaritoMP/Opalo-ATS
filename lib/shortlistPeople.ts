@@ -18,7 +18,8 @@ const TONES: ActorTone[] = [
 ];
 
 export const SHORTLIST_MARKS: Array<{ key: ShortlistMarkKey; label: string; emoji: string }> = [
-    { key: 'interesante', label: 'Interesante', emoji: '⭐' },
+    { key: 'contratar', label: 'Contratar', emoji: '⭐' },
+    { key: 'interesante', label: 'Interesante', emoji: '👍' },
     { key: 'perfil100', label: '100% del perfil', emoji: '🎯' },
     { key: 'perfil50', label: '50% del perfil', emoji: '🟡' },
     { key: 'no_cumple', label: 'No cumple', emoji: '⛔' },

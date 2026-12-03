@@ -880,7 +880,7 @@ export interface ShortlistMember {
     candidate?: ShortlistCandidateView;
 }
 
-export type ShortlistMarkKey = 'interesante' | 'perfil100' | 'perfil50' | 'no_cumple' | 'revisando' | 'descartado';
+export type ShortlistMarkKey = 'contratar' | 'interesante' | 'perfil100' | 'perfil50' | 'no_cumple' | 'revisando' | 'descartado';
 
 export interface ShortlistMark {
     key: ShortlistMarkKey;
