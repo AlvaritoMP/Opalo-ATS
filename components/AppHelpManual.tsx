@@ -915,9 +915,9 @@ const SCREEN_SECTIONS: HelpSection[] = [
                 <H3>Cómo se usa</H3>
                 <Ol items={[
                     'En Shortlists pulse nueva sala y complete el formulario de abajo. Copie el enlace o envíelo por WhatsApp junto con el DNI. El buscador de la lista filtra por nombre, cliente o DNI.',
-                    'Ver como cliente abre esa misma sala dentro del ATS para revisar la interfaz. Se pueden abrir fichas y documentos, y no se guarda ningún cambio.',
+                    'Ver como cliente abre esa misma sala dentro del ATS. Se pueden abrir fichas, documentos y clasificaciones. Los movimientos, comentarios y rechazos no se guardan.',
                     'Abra la ficha de un candidato, en un proceso o en un proceso masivo, y use Presentar en shortlist. Puede venir de cualquier etapa. Presentar no cambia su etapa ni su historial en el proceso.',
-                    'El cliente abre el enlace, escribe el DNI de acceso, comenta, avanza de paso o rechaza con sustento. En Agenda marca su disponibilidad una vez, para toda la sala.',
+                    'El cliente abre el enlace, escribe el DNI de acceso, comenta, clasifica con los íconos, avanza de paso o rechaza con sustento. En Agenda marca su disponibilidad una vez, para toda la sala.',
                     'Cerrar sala apaga el enlace. El historial queda para que el equipo actualice el proceso cuando lo decida. Editar conserva el enlace. Descargar guarda una tabla solo con los datos visibles. Eliminar borra la sala y su historial. Reabrir vuelve a habilitar el mismo enlace.',
                 ]} />
                 <H3>Campos de Nueva sala</H3>

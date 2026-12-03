@@ -8,6 +8,7 @@ import { shortlistsApi, ShortlistSchemaError } from '../lib/api/shortlists';
 import { buildPublicShortlistUrl, isValidAccessDni, normalizeAccessDni, shareShortlistOnWhatsApp } from '../lib/shortlists';
 import { editorFieldsFromSaved, optionToField, SHORTLIST_FIELD_OPTIONS } from '../lib/shortlistClientFields';
 import { setBulkSelectedProcessId } from '../lib/bulkTableColumns';
+import { toggleShortlistMark } from '../lib/shortlistPeople';
 import { toUuidOrNull } from '../lib/uuid';
 import type { Client, Shortlist, ShortlistActor, ShortlistClientField, ShortlistColumnKey, ShortlistEvent, ShortlistMember } from '../types';
 import { canViewDemoOnlyContent, isDemoOnlyShortlist } from '../lib/demoProcessAccess';
@@ -157,6 +158,12 @@ export const ShortlistsView: React.FC = () => {
         />
     ) : null;
 
+    const closeClientPreview = () => {
+        const previewId = clientPreview?.shortlist.id;
+        setClientPreview(null);
+        if (previewId && previewId === openId) void loadRoom(previewId);
+    };
+
     const viewAsClient = async (item: Shortlist) => {
         if (room && room.shortlist.id === item.id) {
             setClientPreview(room);
@@ -280,14 +287,34 @@ export const ShortlistsView: React.FC = () => {
                     }}
                     onOpenProcess={openProcess}
                     viewer={actor()}
-                    onToggleMark={(memberId, key) => { void run(() => shortlistsApi.toggleMark(memberId, key, actor())); }}
+                    onToggleMark={(memberId, key) => {
+                        const who = actor();
+                        setRoom(current => current && ({
+                            ...current,
+                            members: current.members.map(member => member.id === memberId
+                                ? { ...member, marks: toggleShortlistMark(member.marks, key, who) }
+                                : member),
+                        }));
+                        void (async () => {
+                            setBusy(true);
+                            setError('');
+                            try {
+                                await shortlistsApi.toggleMark(memberId, key, who);
+                            } catch (err) {
+                                setError(err instanceof Error ? err.message : 'No se pudo guardar la clasificación.');
+                                if (openId) await loadRoom(openId);
+                            } finally {
+                                setBusy(false);
+                            }
+                        })();
+                    }}
                 />
                 {formModal}
                 {clientPreview && (
                     <ClientShortlistPreview
                         room={clientPreview}
                         logoUrl={state.settings?.logoUrl || state.settings?.poweredByLogoUrl}
-                        onClose={() => setClientPreview(null)}
+                        onClose={closeClientPreview}
                     />
                 )}
             </div>
@@ -359,7 +386,7 @@ export const ShortlistsView: React.FC = () => {
                 <ClientShortlistPreview
                     room={clientPreview}
                     logoUrl={state.settings?.logoUrl || state.settings?.poweredByLogoUrl}
-                    onClose={() => setClientPreview(null)}
+                    onClose={closeClientPreview}
                 />
             )}
         </div>
@@ -372,11 +399,15 @@ const ClientShortlistPreview: React.FC<{
     onClose: () => void;
 }> = ({ room, logoUrl, onClose }) => {
     const closed = room.shortlist.status !== 'open';
+    const clientActor = { actorType: 'client' as const, actorName: 'Cliente' };
+    const [members, setMembers] = useState(room.members);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
     return (
         <div className="fixed inset-0 z-[80] overflow-y-auto bg-gray-50 [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
             <div className="sticky top-0 z-40">
                 <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm text-amber-950">Vista de verificación. Puede abrir fichas y documentos. Los movimientos, comentarios y rechazos no se guardan.</p>
+                    <p className="text-sm text-amber-950">Vista del cliente. Las clasificaciones se guardan. Los movimientos, comentarios y rechazos no se guardan.</p>
                     <button type="button" onClick={onClose} className="text-sm font-medium text-amber-950 underline shrink-0">
                         Volver al ATS
                     </button>
@@ -390,7 +421,7 @@ const ClientShortlistPreview: React.FC<{
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                             <ClientShortlistHelp />
-                            <ShortlistDownloadButton shortlist={room.shortlist} members={room.members} />
+                            <ShortlistDownloadButton shortlist={room.shortlist} members={members} />
                             {logoUrl && <img src={logoUrl} alt="Opalo" className="h-10 sm:h-12 max-w-[150px] object-contain" />}
                         </div>
                     </header>
@@ -405,17 +436,41 @@ const ClientShortlistPreview: React.FC<{
                 </div>
             ) : (
                 <main className="px-3 py-3">
+                    {error && <p className="mb-3 text-sm text-red-700">{error}</p>}
                     <ShortlistBoard
                         shortlist={room.shortlist}
-                        members={room.members}
+                        members={members}
                         events={room.events}
                         mode="client"
                         readOnly
+                        busy={busy}
+                        viewer={clientActor}
                         onMove={() => undefined}
                         onReject={() => undefined}
                         onComment={() => undefined}
                         onCommentRoom={() => undefined}
                         onSetAvailability={() => undefined}
+                        onToggleMark={(memberId, key) => {
+                            let snapshot: ShortlistMember[] = [];
+                            setMembers(current => {
+                                snapshot = current;
+                                return current.map(member => member.id === memberId
+                                    ? { ...member, marks: toggleShortlistMark(member.marks, key, clientActor) }
+                                    : member);
+                            });
+                            void (async () => {
+                                setBusy(true);
+                                setError('');
+                                try {
+                                    await shortlistsApi.toggleMark(memberId, key, clientActor);
+                                } catch (err) {
+                                    setError(err instanceof Error ? err.message : 'No se pudo guardar la clasificación.');
+                                    setMembers(snapshot);
+                                } finally {
+                                    setBusy(false);
+                                }
+                            })();
+                        }}
                     />
                 </main>
             )}

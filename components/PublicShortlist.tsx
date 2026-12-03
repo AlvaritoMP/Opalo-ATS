@@ -4,6 +4,7 @@ import { ClientShortlistHelp, ShortlistDownloadButton } from './ShortlistGuide';
 import { shortlistsApi } from '../lib/api/shortlists';
 import { settingsApi } from '../lib/api/settings';
 import { normalizeAccessDni, readPublicShortlistToken } from '../lib/shortlists';
+import { toggleShortlistMark } from '../lib/shortlistPeople';
 import type { Shortlist, ShortlistColumnKey, ShortlistEvent, ShortlistMember } from '../types';
 
 interface RoomState {
@@ -186,7 +187,25 @@ export const PublicShortlist: React.FC = () => {
                     }}
                     viewer={{ actorType: 'client', actorName: 'Cliente' }}
                     onToggleMark={(memberId, key) => {
-                        void run(() => shortlistsApi.toggleMark(memberId, key, { actorType: 'client', actorName: 'Cliente' }));
+                        const who = { actorType: 'client' as const, actorName: 'Cliente' };
+                        setRoom(current => current && ({
+                            ...current,
+                            members: current.members.map(member => member.id === memberId
+                                ? { ...member, marks: toggleShortlistMark(member.marks, key, who) }
+                                : member),
+                        }));
+                        void (async () => {
+                            setBusy(true);
+                            setError('');
+                            try {
+                                await shortlistsApi.toggleMark(memberId, key, who);
+                            } catch (err) {
+                                setError(err instanceof Error ? err.message : 'No se pudo guardar la clasificación.');
+                                await reload();
+                            } finally {
+                                setBusy(false);
+                            }
+                        })();
                     }}
                 />
             </main>

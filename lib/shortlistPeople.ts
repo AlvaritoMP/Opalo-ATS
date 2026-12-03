@@ -65,6 +65,23 @@ export function sameMarkAuthor(
     return mark.actorType === actor.actorType && mark.actorName === actor.actorName;
 }
 
+export function toggleShortlistMark(
+    marks: ShortlistMark[] | undefined,
+    key: ShortlistMarkKey,
+    actor: { actorName: string; actorUserId?: string; actorType: 'staff' | 'client' }
+): ShortlistMark[] {
+    const current = marks || [];
+    const mine = (mark: ShortlistMark) => mark.key === key && sameMarkAuthor(mark, actor);
+    if (current.some(mine)) return current.filter(mark => !mine(mark));
+    return [...current, {
+        key,
+        actorName: actor.actorName,
+        actorUserId: actor.actorUserId,
+        actorType: actor.actorType,
+        at: new Date().toISOString(),
+    }];
+}
+
 export function meetingHref(value?: string | null): string | null {
     const text = (value || '').trim();
     if (!text) return null;

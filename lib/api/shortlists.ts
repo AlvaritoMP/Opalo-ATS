@@ -18,7 +18,7 @@ import {
     type ShortlistProcessContext,
 } from '../shortlistClientFields';
 import { mergePsycholaboralInventory } from '../psycholaboralUtils';
-import { parseShortlistMarks, sameMarkAuthor } from '../shortlistPeople';
+import { parseShortlistMarks, toggleShortlistMark } from '../shortlistPeople';
 import type {
     Shortlist,
     ShortlistActor,
@@ -974,17 +974,7 @@ export const shortlistsApi = {
     async toggleMark(memberId: string, key: ShortlistMarkKey, actor: ShortlistActor): Promise<void> {
         const member = await readMember(memberId);
         await requireOpen(member.shortlistId);
-        const current = member.marks || [];
-        const mine = (mark: (typeof current)[number]) => mark.key === key && sameMarkAuthor(mark, actor);
-        const next = current.some(mine)
-            ? current.filter(mark => !mine(mark))
-            : [...current, {
-                key,
-                actorName: actor.actorName,
-                actorUserId: actor.actorUserId,
-                actorType: actor.actorType,
-                at: new Date().toISOString(),
-            }];
+        const next = toggleShortlistMark(member.marks, key, actor);
         const { error } = await supabase
             .from('shortlist_members')
             .update({ marks: next, updated_at: new Date().toISOString() })

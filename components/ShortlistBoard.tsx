@@ -221,8 +221,10 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                             onClick={() => setSelectedId(member.id)}
                                             className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-pointer hover:border-primary-300"
                                         >
-                                            <p className="font-medium text-gray-900 text-sm">{memberName(member)}</p>
-                                            <MarkStrip marks={member.marks} />
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="font-medium text-gray-900 text-sm min-w-0">{memberName(member)}</p>
+                                                <MarkStrip marks={member.marks} align="end" />
+                                            </div>
                                             <CardOrigin candidate={member.candidate} />
                                             <p className="text-xs text-gray-500 mt-1 truncate">
                                                 {member.sourceProcessTitle || 'Proceso'}
@@ -281,7 +283,6 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                     <div className="min-w-0">
                                         <button type="button" onClick={() => setSelectedId(member.id)} className="text-left">
                                             <span className="text-sm font-medium text-gray-800">{memberName(member)}</span>
-                                            <MarkStrip marks={member.marks} />
                                             <span className="block text-xs text-gray-500">{presentedAgeLabel(member.addedAt)}</span>
                                             <span className="block text-xs text-gray-500">{member.rejectionReason}</span>
                                         </button>
@@ -295,6 +296,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                             </button>
                                         )}
                                     </div>
+                                    <MarkStrip marks={member.marks} align="end" />
                                 </li>
                             ))}
                         </ul>
@@ -567,15 +569,8 @@ const MemberPanel: React.FC<{
                     <MarkPicker
                         marks={marks}
                         viewer={viewer}
-                        disabled={closed || !onToggleMark}
-                        onToggle={key => {
-                            if (readOnly) {
-                                onLocked?.();
-                                setBlockedNote('No se guardó. Esta vista solo verifica la interfaz.');
-                                return;
-                            }
-                            onToggleMark?.(key);
-                        }}
+                        disabled={closed || !onToggleMark || busy}
+                        onToggle={key => onToggleMark?.(key)}
                     />
 
                     <section>
@@ -680,11 +675,11 @@ const CommentBubble: React.FC<{ event: ShortlistEvent }> = ({ event }) => {
     );
 };
 
-const MarkStrip: React.FC<{ marks?: ShortlistMark[] }> = ({ marks }) => {
+const MarkStrip: React.FC<{ marks?: ShortlistMark[]; align?: 'end' }> = ({ marks, align }) => {
     const list = marks || [];
     if (list.length === 0) return null;
     return (
-        <div className="flex flex-wrap gap-1 mt-1">
+        <div className={`flex flex-wrap gap-1 ${align === 'end' ? 'shrink-0 justify-end max-w-[58%]' : 'mt-1'}`}>
             {SHORTLIST_MARKS.map(def => {
                 const people = list.filter(mark => mark.key === def.key);
                 if (people.length === 0) return null;
@@ -725,18 +720,21 @@ const MarkPicker: React.FC<{
                 const people = (marks || []).filter(mark => mark.key === def.key);
                 const mine = viewer ? people.some(mark => sameMarkAuthor(mark, viewer)) : false;
                 const names = people.map(mark => mark.actorName).join(', ');
+                const tone = actorTone(viewer?.actorName);
                 return (
                     <button
                         key={def.key}
                         type="button"
                         disabled={disabled}
+                        aria-pressed={mine}
                         title={names ? `${def.label}: ${names}` : def.label}
                         onClick={() => onToggle(def.key)}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs disabled:opacity-50 ${mine ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-200 bg-white text-gray-700'}`}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs disabled:cursor-wait ${mine ? 'font-semibold' : 'border-gray-200 bg-white text-gray-700'}`}
+                        style={mine ? { backgroundColor: tone.bg, borderColor: tone.border, color: tone.fg, boxShadow: `0 0 0 2px ${tone.border}` } : undefined}
                     >
                         <span>{def.emoji}</span>
                         <span>{def.label}</span>
-                        {people.length > 0 && <span className={mine ? 'text-white/80' : 'text-gray-400'}>{people.length}</span>}
+                        {people.length > 0 && <span>{people.length}</span>}
                     </button>
                 );
             })}
