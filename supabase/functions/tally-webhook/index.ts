@@ -7,6 +7,7 @@ import {
   composeCandidateFullName,
   notifyMattermostNewCandidate,
 } from '../_shared/mattermostNewCandidate.ts'
+import { storeTallySubmissionFiles } from '../_shared/tallySubmissionFiles.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -140,11 +141,28 @@ Deno.serve(async (req) => {
       })
     }
 
+    const documents = await storeTallySubmissionFiles(supabase, {
+      tallyData,
+      processId: integration.process_id,
+      candidateId: upsertResult.candidateId,
+      appName: integration.app_name,
+      candidateName: composeCandidateFullName(candidateData),
+    })
+    if (documents.saved > 0) {
+      console.log(`📎 Documentos guardados: ${documents.saved}`)
+    }
+    if (documents.warnings.length > 0) {
+      console.warn('⚠️ Documentos de Tally:', documents.warnings.join(' | '))
+    }
+
     return json({
       success: true,
       candidateId: upsertResult.candidateId,
       isReapplication: upsertResult.isReapplication,
       applicationCount: upsertResult.applicationCount,
+      documentsSaved: documents.saved,
+      documentsSkipped: documents.skipped,
+      documentWarnings: documents.warnings,
     })
   } catch (error) {
     console.error('❌ Error procesando webhook:', error)

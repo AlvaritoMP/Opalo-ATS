@@ -284,7 +284,7 @@ const FLOW_SECTIONS: HelpSection[] = [
 const TALLY_SECTION: HelpSection = {
     id: 'tally',
     title: 'Integración con Tally',
-    keywords: 'tally webhook formulario mapeo label nombres dni apellido etapa integración google forms',
+    keywords: 'tally webhook formulario mapeo label nombres dni apellido etapa integración google forms archivo cv documento drive',
     body: (
         <>
             <P>
@@ -301,6 +301,7 @@ const TALLY_SECTION: HelpSection = {
             <Ul items={[
                 'El proceso ya tiene que existir y tener al menos una etapa. La postulación entra en la primera etapa según el orden guardado.',
                 'Si la tabla usa columnas propias (distrito, turno, experiencia, etc.), créelas antes de mapear. El mapeo lista las columnas que el proceso tiene en ese momento.',
+                'Google Drive tiene que estar conectado en Configuración. Si el formulario pide un archivo, cree en el proceso una categoría de documento con el mismo nombre de la pregunta, por ejemplo CV, para que quede clasificado.',
             ]} />
             <H3>2. Cree la integración</H3>
             <P>Menú Formularios, botón Nueva integración. Estos son los campos del formulario. Guarde al final: hasta entonces no existe webhook.</P>
@@ -360,6 +361,8 @@ const TALLY_SECTION: HelpSection = {
                 'Busca en ese proceso una ficha activa con el mismo DNI, luego el mismo correo real, luego el mismo teléfono.',
                 'Si no hay coincidencia, crea la ficha en la primera etapa, marca el origen como formulario y avisa por el canal de nuevos candidatos, si está configurado.',
                 'Si hay coincidencia, no duplica: suma el número de postulación y rellena solo celdas vacías. La etapa en la que ya estaba la persona no se pisa.',
+                'Cada pregunta de subida de archivo se baja en ese momento, se guarda en la carpeta del candidato en Google Drive y queda en Documentos. La categoría es la del proceso cuyo nombre coincide con el título de la pregunta, por ejemplo CV o DNI. Si Drive no está conectado, la ficha se crea igual y el archivo no se guarda.',
+                'Si la persona postula de nuevo, el archivo nuevo se suma a los que ya tenía. Un reintento del mismo envío, con el mismo nombre y tamaño, no duplica el documento.',
             ]} />
             <H3>Google Forms y Microsoft Forms</H3>
             <P>
