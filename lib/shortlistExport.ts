@@ -58,6 +58,18 @@ function fieldHeaders(fields: ShortlistClientField[]): string[] {
     });
 }
 
+/** Excel de las columnas que están visibles en la vista tabla. */
+export function downloadShortlistGrid(title: string, headers: string[], rows: string[][]): void {
+    const book = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    sheet['!cols'] = headers.map((header, index) => {
+        const longest = rows.reduce((width, row) => Math.max(width, (row[index] || '').split('\n')[0].length), header.length);
+        return { wch: Math.min(Math.max(longest + 2, 14), 42) };
+    });
+    XLSX.utils.book_append_sheet(book, sheet, sheetName(title));
+    XLSX.writeFile(book, `${fileName(title)}_tabla.xlsx`);
+}
+
 function sheetName(title: string): string {
     const clean = title.replace(/[\\/?*[\]:]/g, ' ').trim() || 'Shortlist';
     return clean.slice(0, 31);

@@ -15,7 +15,7 @@ import { downloadShortlistDocument, isGoogleDriveFileUrl } from '../lib/api/shor
 import { actorTone, meetingHref, sameMarkAuthor, SHORTLIST_MARKS } from '../lib/shortlistPeople';
 import type { Shortlist, ShortlistActor, ShortlistColumnKey, ShortlistDocument, ShortlistEvent, ShortlistMark, ShortlistMarkKey, ShortlistMember } from '../types';
 
-interface ShortlistBoardProps {
+export interface ShortlistBoardProps {
     shortlist: Shortlist;
     members: ShortlistMember[];
     events: ShortlistEvent[];

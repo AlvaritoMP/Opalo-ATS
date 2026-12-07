@@ -59,6 +59,7 @@ export const ClientShortlistHelp: React.FC = () => {
                                 <li>En el detalle puede marcar Contratar, Interesante, 100% del perfil, 50% del perfil, No cumple, Revisando o Descartado. El fondo de color dice quién lo marcó.</li>
                                 <li>Avance a una persona un solo paso. Para rechazarla, escriba el sustento: sin ese texto el rechazo no se guarda.</li>
                                 <li>En Agenda marque su disponibilidad una sola vez. Si la reunión es virtual, deje el enlace. Pase el mouse sobre un bloque para ver la agenda completa.</li>
+                                <li>En Tabla ve los candidatos en filas. Solo puede leer, copiar celdas o descargar el Excel. No puede cambiar las columnas ni los datos.</li>
                                 <li>El ícono de descarga guarda una tabla solo con los datos visibles. No incluye el resto del proceso ni la conclusión redactada del informe.</li>
                             </ul>
                         </div>

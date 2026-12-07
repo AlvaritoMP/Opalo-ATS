@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ShortlistBoard } from './ShortlistBoard';
+import { ShortlistSurface } from './ShortlistTable';
 import { ClientShortlistHelp, ShortlistDownloadButton } from './ShortlistGuide';
 import { shortlistsApi } from '../lib/api/shortlists';
 import { settingsApi } from '../lib/api/settings';
@@ -164,7 +164,7 @@ export const PublicShortlist: React.FC = () => {
             </header>
             <main className="px-3 py-3">
                 {error && <p className="mb-3 text-sm text-red-700">{error}</p>}
-                <ShortlistBoard
+                <ShortlistSurface
                     shortlist={room.shortlist}
                     members={room.members}
                     events={room.events}

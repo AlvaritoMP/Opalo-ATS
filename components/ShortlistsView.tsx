@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useAppState } from '../App';
 import { SectionHelpButton } from './AppHelpManual';
 import { ClientShortlistHelp, ShortlistDownloadButton } from './ShortlistGuide';
-import { ShortlistBoard } from './ShortlistBoard';
+import { ShortlistSurface } from './ShortlistTable';
 import { clientsApi } from '../lib/api/clients';
 import { shortlistsApi, ShortlistSchemaError } from '../lib/api/shortlists';
 import { buildPublicShortlistUrl, isValidAccessDni, normalizeAccessDni, shareShortlistOnWhatsApp } from '../lib/shortlists';
@@ -269,12 +269,16 @@ export const ShortlistsView: React.FC = () => {
                     <p className="text-sm bg-gray-100 text-gray-700 rounded-lg px-3 py-2">Sala cerrada. El enlace ya no muestra candidatos. Este historial queda para el equipo.</p>
                 )}
                 {error && <p className="text-sm text-red-700">{error}</p>}
-                <ShortlistBoard
+                <ShortlistSurface
                     shortlist={room.shortlist}
                     members={room.members}
                     events={room.events}
                     mode="staff"
                     busy={busy}
+                    onSaveTableLayout={async layout => {
+                        await shortlistsApi.updateTableLayout(room.shortlist.id, layout);
+                        await loadRoom(room.shortlist.id);
+                    }}
                     onMove={(memberId, column: ShortlistColumnKey) => { void run(() => shortlistsApi.moveMember(memberId, column, actor(), 'staff')); }}
                     onReject={(memberId, reason) => { void run(() => shortlistsApi.rejectMember(memberId, reason, actor())); }}
                     onComment={(memberId, body) => { void run(() => shortlistsApi.commentMember(memberId, body, actor())); }}
@@ -437,7 +441,7 @@ const ClientShortlistPreview: React.FC<{
             ) : (
                 <main className="px-3 py-3">
                     {error && <p className="mb-3 text-sm text-red-700">{error}</p>}
-                    <ShortlistBoard
+                    <ShortlistSurface
                         shortlist={room.shortlist}
                         members={members}
                         events={room.events}

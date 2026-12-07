@@ -781,8 +781,10 @@ export interface Shortlist {
     showDocuments: boolean;
     showAssessments: boolean;
     showProfile: boolean;
-    /** Datos que ve el cliente. Si no está definido, se usa el conjunto por defecto. */
+    /** Datos que ve el cliente en la ficha. Si no está definido, se usa el conjunto por defecto. */
     clientFields?: ShortlistClientField[];
+    /** Columnas de la vista tabla. Si no está definido, se arma con el paso y los datos ya publicados. */
+    tableLayout?: ShortlistTableLayout;
     createdBy?: string;
     createdByName?: string;
     closedAt?: string;
@@ -820,6 +822,25 @@ export type ShortlistFieldKind =
     | 'psychCompetencies'
     | 'ficha'
     | 'column';
+
+export type ShortlistTableFixedId =
+    | 'name'
+    | 'step'
+    | 'status'
+    | 'process'
+    | 'stage'
+    | 'rejection'
+    | 'added'
+    | 'marks'
+    | 'documents'
+    | 'tests';
+
+/** Columnas visibles de la vista tabla, compartidas por el equipo y el cliente. */
+export interface ShortlistTableLayout {
+    fixed: ShortlistTableFixedId[];
+    /** Nombres de columnas del proceso. El cliente solo recibe estos valores. */
+    data: string[];
+}
 
 /** Un dato que la sala puede mostrar al cliente. La conclusión del informe no es un dato seleccionable. */
 export interface ShortlistClientField {
@@ -859,6 +880,8 @@ export interface ShortlistCandidateView {
     documents: ShortlistDocument[];
     tests: ShortlistTestSummary[];
     profileFields: ShortlistProfileField[];
+    /** Valores de las columnas publicadas en la vista tabla. */
+    tableFields?: ShortlistProfileField[];
 }
 
 export interface ShortlistMember {

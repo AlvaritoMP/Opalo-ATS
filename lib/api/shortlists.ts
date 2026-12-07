@@ -12,11 +12,13 @@ import { composeWorkerFullName, identityFromDbRow } from '../candidateIdentity';
 import { buildLegacyColumnIdToName, normalizeColumnNameKey } from '../bulkTableColumns';
 import { normalizeImportTextCase } from '../importTextCase';
 import {
+    columnField,
     defaultShortlistClientFields,
     parseShortlistClientFields,
     resolveShortlistProfile,
     type ShortlistProcessContext,
 } from '../shortlistClientFields';
+import { dataColumnNamesForShortlist, parseShortlistTableLayout } from '../shortlistTable';
 import { mergePsycholaboralInventory } from '../psycholaboralUtils';
 import { parseShortlistMarks, toggleShortlistMark } from '../shortlistPeople';
 import type {
@@ -31,6 +33,7 @@ import type {
     ShortlistEventType,
     ShortlistMarkKey,
     ShortlistMember,
+    ShortlistTableLayout,
     ShortlistTestSummary,
     UserAlert,
     BulkProcessConfig,
@@ -237,6 +240,10 @@ async function loadCandidateViews(
             }
             : (own || source);
         const profile = resolveShortlistProfile(row, fields, process, inventory, allColumns);
+        const tableColumnFields = dataColumnNamesForShortlist(shortlist).map(name => columnField(name));
+        const tableProfile = tableColumnFields.length
+            ? resolveShortlistProfile(row, tableColumnFields, process, inventory, allColumns)
+            : { profileFields: [] };
         views[id] = {
             id,
             name: displayNameFromRow(row),
@@ -248,6 +255,7 @@ async function loadCandidateViews(
             documents: shortlist.showDocuments ? documents[id] || [] : [],
             tests: shortlist.showAssessments ? summarizeTests(row.assessment_results) : [],
             profileFields: profile.profileFields,
+            tableFields: tableProfile.profileFields,
         };
     }
     void persistCorrectedProse(rows, allColumns);
@@ -307,6 +315,7 @@ function dbToShortlist(row: Record<string, unknown>, counts: ShortlistCounts = E
         showAssessments: row.show_assessments !== false,
         showProfile: row.show_profile !== false,
         clientFields: parseShortlistClientFields(row.client_fields),
+        tableLayout: parseShortlistTableLayout(row.table_columns),
         createdBy: textOf(row.created_by) || undefined,
         createdByName: textOf(row.created_by_name) || undefined,
         closedAt: textOf(row.closed_at) || undefined,
@@ -540,17 +549,30 @@ export interface AddShortlistMemberInput {
     actor: ShortlistActor;
 }
 
+async function fetchShortlistRows(build: (columns: string) => PromiseLike<{ data: unknown; error: { message?: string; code?: string; status?: number } | null }>): Promise<unknown> {
+    const withTable = `${SHORTLIST_COLUMNS}, table_columns`;
+    const first = await build(withTable);
+    throwIfMissing(first.error);
+    const missingTable = first.error && isMissingColumnError(first.error) && (first.error.message || '').includes('table_columns');
+    if (missingTable) {
+        const second = await build(SHORTLIST_COLUMNS);
+        throwIfMissing(second.error);
+        if (second.error) throw new Error(second.error.message);
+        return second.data;
+    }
+    if (first.error) throw new Error(first.error.message);
+    return first.data;
+}
+
 export const shortlistsApi = {
     async list(): Promise<Shortlist[]> {
-        const { data, error } = await supabase
+        const data = await fetchShortlistRows(columns => supabase
             .from('shortlists')
-            .select(SHORTLIST_COLUMNS)
+            .select(columns)
             .eq('app_name', APP_NAME)
             .order('created_at', { ascending: false })
-            .limit(50);
-        throwIfMissing(error);
-        if (error) throw new Error(error.message);
-        const rows = (data || []) as unknown as Record<string, unknown>[];
+            .limit(50));
+        const rows = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
         const counts = new Map<string, ShortlistCounts>();
         const ids = rows.map(row => String(row.id));
         if (ids.length > 0) {
@@ -579,7 +601,7 @@ export const shortlistsApi = {
         const dni = normalizeAccessDni(input.accessDni);
         if (!title) throw new Error('Escriba un nombre para la sala.');
         if (!isValidAccessDni(dni)) throw new Error('El DNI de acceso debe tener al menos 8 dígitos.');
-        const { data, error } = await supabase
+        const inserted = await supabase
             .from('shortlists')
             .insert({
                 app_name: APP_NAME,
@@ -596,14 +618,19 @@ export const shortlistsApi = {
                 created_by: toUuidOrNull(input.actor.actorUserId) || null,
                 created_by_name: input.actor.actorName,
             })
-            .select(SHORTLIST_COLUMNS)
+            .select('id')
             .single();
-        throwIfMissing(error);
-        if (isMissingColumnError(error) && (error.message || '').includes('client_fields')) {
+        throwIfMissing(inserted.error);
+        if (isMissingColumnError(inserted.error) && (inserted.error.message || '').includes('client_fields')) {
             throw new Error('Falta la columna de datos del cliente. En Supabase, ejecute el ALTER de client_fields en MIGRATION_ADD_SHORTLISTS.sql.');
         }
-        if (error) throw new Error(error.message);
-        return dbToShortlist(data as unknown as Record<string, unknown>);
+        if (inserted.error) throw new Error(inserted.error.message);
+        const data = await fetchShortlistRows(columns => supabase
+            .from('shortlists')
+            .select(columns)
+            .eq('id', inserted.data.id)
+            .single());
+        return dbToShortlist(data as Record<string, unknown>);
     },
 
     async update(id: string, input: Omit<CreateShortlistInput, 'actor'>): Promise<Shortlist> {
@@ -611,7 +638,7 @@ export const shortlistsApi = {
         const dni = normalizeAccessDni(input.accessDni);
         if (!title) throw new Error('Escriba un nombre para la sala.');
         if (!isValidAccessDni(dni)) throw new Error('El DNI de acceso debe tener al menos 8 dígitos.');
-        const { data, error } = await supabase
+        const updated = await supabase
             .from('shortlists')
             .update({
                 title,
@@ -626,14 +653,36 @@ export const shortlistsApi = {
             })
             .eq('id', id)
             .eq('app_name', APP_NAME)
-            .select(SHORTLIST_COLUMNS)
-            .single();
-        throwIfMissing(error);
-        if (isMissingColumnError(error) && (error.message || '').includes('client_fields')) {
+            .select('id');
+        throwIfMissing(updated.error);
+        if (isMissingColumnError(updated.error) && (updated.error.message || '').includes('client_fields')) {
             throw new Error('Falta la columna de datos del cliente. En Supabase, ejecute el ALTER de client_fields en MIGRATION_ADD_SHORTLISTS.sql.');
         }
+        if (updated.error) throw new Error(updated.error.message);
+        if (!updated.data?.length) throw new Error('No se pudo guardar la sala.');
+        const data = await fetchShortlistRows(columns => supabase
+            .from('shortlists')
+            .select(columns)
+            .eq('id', id)
+            .eq('app_name', APP_NAME)
+            .single());
+        return dbToShortlist(data as Record<string, unknown>);
+    },
+
+    async updateTableLayout(id: string, layout: ShortlistTableLayout): Promise<void> {
+        const { error } = await supabase
+            .from('shortlists')
+            .update({
+                table_columns: layout,
+                updated_at: new Date().toISOString(),
+            })
+            .eq('id', id)
+            .eq('app_name', APP_NAME);
+        throwIfMissing(error);
+        if (error && isMissingColumnError(error) && (error.message || '').includes('table_columns')) {
+            throw new Error('Falta la columna de la vista tabla. En Supabase, ejecute el ALTER de table_columns en MIGRATION_ADD_SHORTLISTS.sql.');
+        }
         if (error) throw new Error(error.message);
-        return dbToShortlist(data as unknown as Record<string, unknown>);
     },
 
     async remove(id: string): Promise<void> {
@@ -702,16 +751,14 @@ export const shortlistsApi = {
     },
 
     async getRoom(id: string): Promise<{ shortlist: Shortlist; members: ShortlistMember[]; events: ShortlistEvent[] }> {
-        const { data, error } = await supabase
+        const data = await fetchShortlistRows(columns => supabase
             .from('shortlists')
-            .select(SHORTLIST_COLUMNS)
+            .select(columns)
             .eq('id', id)
             .eq('app_name', APP_NAME)
-            .maybeSingle();
-        throwIfMissing(error);
-        if (error) throw new Error(error.message);
+            .maybeSingle());
         if (!data) throw new Error('No se encontró la sala.');
-        const shortlist = dbToShortlist(data as unknown as Record<string, unknown>);
+        const shortlist = dbToShortlist(data as Record<string, unknown>);
         const room = await loadRoom(shortlist);
         return { shortlist, ...room };
     },
@@ -720,16 +767,14 @@ export const shortlistsApi = {
         | { ok: true; shortlist: Shortlist; members: ShortlistMember[]; events: ShortlistEvent[] }
         | { ok: false; reason: 'not_found' | 'closed' | 'dni' }
     > {
-        const { data, error } = await supabase
+        const data = await fetchShortlistRows(columns => supabase
             .from('shortlists')
-            .select(SHORTLIST_COLUMNS)
+            .select(columns)
             .eq('token', token.trim())
             .eq('app_name', APP_NAME)
-            .maybeSingle();
-        throwIfMissing(error);
-        if (error) throw new Error(error.message);
+            .maybeSingle());
         if (!data) return { ok: false, reason: 'not_found' };
-        const shortlist = dbToShortlist(data as unknown as Record<string, unknown>);
+        const shortlist = dbToShortlist(data as Record<string, unknown>);
         if (shortlist.status !== 'open') return { ok: false, reason: 'closed' };
         if (normalizeAccessDni(dni) !== shortlist.accessDni) return { ok: false, reason: 'dni' };
         const room = await loadRoom(shortlist);

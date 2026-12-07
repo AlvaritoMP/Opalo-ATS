@@ -112,6 +112,11 @@ ALTER TABLE public.shortlists ADD COLUMN IF NOT EXISTS client_fields JSONB;
 
 ALTER TABLE public.shortlist_members ADD COLUMN IF NOT EXISTS marks JSONB NOT NULL DEFAULT '[]'::jsonb;
 
+ALTER TABLE public.shortlists ADD COLUMN IF NOT EXISTS table_columns JSONB;
+
+COMMENT ON COLUMN public.shortlists.table_columns IS
+'Columnas de la vista tabla. fixed: datos de la sala. data: nombres de columnas del proceso. El cliente solo lee esa vista.';
+
 SELECT table_name
 FROM information_schema.tables
 WHERE table_schema = 'public'
