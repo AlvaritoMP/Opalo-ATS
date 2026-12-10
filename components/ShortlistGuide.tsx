@@ -54,7 +54,7 @@ export const ClientShortlistHelp: React.FC = () => {
                             </ol>
                             <p className="font-medium text-gray-900">Qué puede hacer</p>
                             <ul className="list-disc pl-5 space-y-1">
-                                <li>Abra una persona para leer las columnas que el equipo eligió, sus documentos y sus pruebas, si esas casillas están activas. Los documentos se descargan desde esta sala.</li>
+                                <li>Abra una persona para leer las columnas que el equipo eligió, los documentos que el reclutador publicó y sus pruebas, si esas casillas están activas. Esos documentos se descargan desde esta sala.</li>
                                 <li>Escriba un comentario sobre una persona, o un comentario para toda la sala. Cada comentario queda con su nombre y su color.</li>
                                 <li>En el detalle puede marcar Contratar, Interesante, 100% del perfil, 50% del perfil, No cumple, Revisando o Descartado. El fondo de color dice quién lo marcó.</li>
                                 <li>Avance a una persona un solo paso. Para rechazarla, escriba el sustento: sin ese texto el rechazo no se guarda.</li>

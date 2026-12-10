@@ -1,4 +1,4 @@
-import type { ShortlistColumnKey, ShortlistEvent } from '../types';
+import type { ShortlistColumnKey, ShortlistDocument, ShortlistEvent, ShortlistMember } from '../types';
 import { normalizeDniDigits } from './complementaryFicha';
 
 export const SHORTLIST_COLUMNS: { key: ShortlistColumnKey; label: string; hint: string }[] = [
@@ -12,6 +12,19 @@ const COLUMN_INDEX: Record<ShortlistColumnKey, number> = {
     entrevista: 1,
     finalista: 2,
 };
+
+/** Documentos que el cliente puede ver. Sin una elección guardada, siguen los que ya estaban publicados. */
+export function clientVisibleDocuments(member: ShortlistMember): ShortlistDocument[] {
+    const documents = member.candidate?.documents || [];
+    if (member.visibleDocumentIds == null) return documents;
+    const allowed = new Set(member.visibleDocumentIds);
+    return documents.filter(document => allowed.has(document.id));
+}
+
+export function documentSharedWithClient(member: ShortlistMember, documentId: string): boolean {
+    if (member.visibleDocumentIds == null) return true;
+    return member.visibleDocumentIds.includes(documentId);
+}
 
 export function shortlistColumnLabel(column: ShortlistColumnKey): string {
     return SHORTLIST_COLUMNS.find(item => item.key === column)?.label || column;

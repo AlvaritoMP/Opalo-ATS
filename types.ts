@@ -900,6 +900,8 @@ export interface ShortlistMember {
     addedByName?: string;
     addedAt: string;
     marks?: ShortlistMark[];
+    /** Ids de adjuntos que ve el cliente. Null: todavía no hay una elección y se muestran todos. */
+    visibleDocumentIds?: string[] | null;
     candidate?: ShortlistCandidateView;
 }
 

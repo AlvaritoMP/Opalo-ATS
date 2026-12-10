@@ -1,7 +1,7 @@
 import type { Shortlist, ShortlistMember, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
 import { normalizeColumnNameKey } from './bulkTableColumns';
 import { SHORTLIST_MARKS } from './shortlistPeople';
-import { shortlistColumnLabel } from './shortlists';
+import { clientVisibleDocuments, shortlistColumnLabel } from './shortlists';
 
 export const SHORTLIST_TABLE_FIXED: { id: ShortlistTableFixedId; label: string }[] = [
     { id: 'name', label: 'Candidato' },
@@ -109,7 +109,7 @@ export function shortlistTableCell(member: ShortlistMember, column: ShortlistTab
             .map(mark => SHORTLIST_MARKS.find(item => item.key === mark.key)?.label || mark.key)
             .join(', ');
     }
-    if (column.id === 'documents') return (member.candidate?.documents || []).map(doc => doc.name).join('\n');
+    if (column.id === 'documents') return clientVisibleDocuments(member).map(doc => doc.name).join('\n');
     if (column.id === 'tests') return (member.candidate?.tests || []).map(test => `${test.name}: ${test.summary}`).join('\n');
     return '';
 }

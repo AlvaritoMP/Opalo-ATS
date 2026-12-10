@@ -932,7 +932,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                         ['Cliente del ATS, si ya existe', 'Uno del catálogo, o Sin cliente del catálogo.', 'Si elige uno y el nombre de abajo está vacío, se copia la razón social.'],
                         ['Nombre del cliente o de la terna', 'Texto libre si el cliente no está en el catálogo.', 'Es la etiqueta que ve el equipo en la lista.'],
                         ['DNI de acceso', 'Al menos 8 dígitos, el documento de quien revisa.', 'Es la clave del enlace. No es un usuario del ATS. Si lo cambia al editar, el DNI anterior deja de servir y el enlace sigue siendo el mismo.'],
-                        ['Documentos', 'Casilla.', 'El cliente puede abrir y descargar documentos, incluido el informe adjunto. La conclusión redactada del informe no se muestra.'],
+                        ['Documentos', 'Casilla.', 'Habilita documentos en la sala. En el detalle de cada persona, el equipo marca cuáles ve el cliente. La conclusión redactada del informe no se muestra.'],
                         ['Resultados de pruebas', 'Casilla.', 'El cliente ve los resultados de la batería.'],
                         ['Datos del candidato', 'Casilla, y debajo una fila por dato con la columna del proceso.', 'Sin columna elegida, ese dato no aparece. Cada dato muestra el valor de la columna que usted señaló.'],
                     ]}
@@ -940,7 +940,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                 <H3>Cómo lo hace</H3>
                 <Ul items={[
                     'Cada persona en la sala es una referencia a su ficha. La columna, el comentario y el rechazo se guardan en la sala.',
-                    'El cliente ve los documentos, las pruebas y los datos marcados en la sala. Cada dato muestra la columna del proceso que se eligió para él. Los comentarios se distinguen por persona y color. Las clasificaciones de cada candidato muestran quién las puso. En la agenda, si la reunión es virtual, se guarda el enlace y el detalle completo aparece al pasar el mouse. Los documentos se descargan desde la sala, con el DNI ya ingresado, sin abrir la carpeta de Drive. La conclusión redactada del informe no se muestra.',
+                    'El cliente ve solo los documentos que el equipo marcó en cada persona, las pruebas y los datos publicados en la sala. Cada dato muestra la columna del proceso que se eligió para él. Los comentarios se distinguen por persona y color. Las clasificaciones de cada candidato muestran quién las puso. En la agenda, si la reunión es virtual, se guarda el enlace y el detalle completo aparece al pasar el mouse. Los documentos se descargan desde la sala, con el DNI ya ingresado, sin abrir la carpeta de Drive. La conclusión redactada del informe no se muestra.',
                     'Reabrir vuelve a habilitar el mismo enlace.',
                 ]} />
             </>

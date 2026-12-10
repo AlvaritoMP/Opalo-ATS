@@ -146,14 +146,27 @@ Deno.serve(async (req) => {
     const candidateId = textOf(attachment?.candidate_id)
     if (!attachment || !candidateId) return json({ error: 'Este archivo no está en la sala.' }, 404)
 
-    const memberQuery = await supabase
+    let memberQuery = await supabase
       .from('shortlist_members')
-      .select('id')
+      .select('id, visible_document_ids')
       .eq('shortlist_id', room.id)
       .eq('candidate_id', candidateId)
       .limit(1)
+    if (memberQuery.error && /visible_document_ids|column|schema cache/i.test(memberQuery.error.message || '')) {
+      memberQuery = await supabase
+        .from('shortlist_members')
+        .select('id')
+        .eq('shortlist_id', room.id)
+        .eq('candidate_id', candidateId)
+        .limit(1)
+    }
     if (memberQuery.error) return json({ error: 'No se pudo comprobar el candidato.' }, 500)
-    if (!memberQuery.data?.length) return json({ error: 'Este archivo no está en la sala.' }, 403)
+    const member = memberQuery.data?.[0] as { id?: string; visible_document_ids?: unknown } | undefined
+    if (!member) return json({ error: 'Este archivo no está en la sala.' }, 403)
+    const published = member.visible_document_ids
+    if (Array.isArray(published) && !published.map(value => String(value)).includes(attachmentId)) {
+      return json({ error: 'Este documento no está disponible en la sala.' }, 403)
+    }
 
     const fileUrl = textOf(attachment.url)
     const fileId = driveFileId(fileUrl)

@@ -3,6 +3,8 @@ import { Settings } from 'lucide-react';
 import {
     SHORTLIST_COLUMNS,
     canMoveShortlistColumn,
+    clientVisibleDocuments,
+    documentSharedWithClient,
     formatShortlistWhen,
     nextShortlistColumn,
     presentedAgeLabel,
@@ -32,6 +34,7 @@ export interface ShortlistBoardProps {
     onRemove?: (memberId: string) => void;
     onOpenProcess?: (processId: string) => void;
     onToggleMark?: (memberId: string, key: ShortlistMarkKey) => void;
+    onSetVisibleDocuments?: (memberId: string, documentIds: string[]) => void;
     viewer?: ShortlistActor;
 }
 
@@ -100,6 +103,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     onRemove,
     onOpenProcess,
     onToggleMark,
+    onSetVisibleDocuments,
     viewer,
 }) => {
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -372,6 +376,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                     marks={selected.marks}
                     viewer={viewer}
                     onToggleMark={onToggleMark ? key => onToggleMark(selected.id, key) : undefined}
+                    onSetVisibleDocuments={onSetVisibleDocuments ? ids => onSetVisibleDocuments(selected.id, ids) : undefined}
                 />
             )}
         </div>
@@ -418,7 +423,8 @@ const MemberPanel: React.FC<{
     marks?: ShortlistMark[];
     viewer?: ShortlistActor;
     onToggleMark?: (key: ShortlistMarkKey) => void;
-}> = ({ member, comments, mode, closed, busy, showProfile, showDocuments, readOnly, onLocked, onClose, onMove, onReject, onComment, interviews, onRemove, onOpenProcess, onOpenDocument, marks, viewer, onToggleMark }) => {
+    onSetVisibleDocuments?: (documentIds: string[]) => void;
+}> = ({ member, comments, mode, closed, busy, showProfile, showDocuments, readOnly, onLocked, onClose, onMove, onReject, onComment, interviews, onRemove, onOpenProcess, onOpenDocument, marks, viewer, onToggleMark, onSetVisibleDocuments }) => {
     const [comment, setComment] = useState('');
     const [reason, setReason] = useState('');
     const [rejecting, setRejecting] = useState(false);
@@ -524,12 +530,35 @@ const MemberPanel: React.FC<{
                             </ul>
                         </section>
                     )}
-                    {showDocuments && person && person.documents.length > 0 && (
+                    {showDocuments && person && (mode === 'staff' ? person.documents.length > 0 : clientVisibleDocuments(member).length > 0) && (
                         <section>
                             <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Documentos</h3>
+                            {mode === 'staff' && (
+                                <p className="text-xs text-gray-500 mb-2">Marque los que el cliente puede ver y descargar. Los demás quedan en el ATS.</p>
+                            )}
                             <ul className="space-y-1">
-                                {person.documents.map(doc => (
-                                    <li key={doc.id}>
+                                {(mode === 'staff' ? person.documents : clientVisibleDocuments(member)).map(doc => {
+                                    const shared = documentSharedWithClient(member, doc.id);
+                                    const toggleShared = () => {
+                                        if (!onSetVisibleDocuments || !person) return;
+                                        const current = member.visibleDocumentIds ?? person.documents.map(item => item.id);
+                                        const next = shared
+                                            ? current.filter(id => id !== doc.id)
+                                            : [...current.filter(id => id !== doc.id), doc.id];
+                                        onSetVisibleDocuments(next);
+                                    };
+                                    return (
+                                    <li key={doc.id} className="flex items-start gap-2">
+                                        {mode === 'staff' && onSetVisibleDocuments && (
+                                            <input
+                                                type="checkbox"
+                                                className="mt-1"
+                                                checked={shared}
+                                                disabled={closed || busy}
+                                                aria-label={`Mostrar ${doc.name} al cliente`}
+                                                onChange={toggleShared}
+                                            />
+                                        )}
                                         {doc.url ? (
                                             <button
                                                 type="button"
@@ -537,6 +566,10 @@ const MemberPanel: React.FC<{
                                                 className="text-sm text-primary-700 hover:underline text-left disabled:opacity-40"
                                                 onClick={() => {
                                                     setDocumentError('');
+                                                    if (mode === 'staff' && !shared) {
+                                                        if (!openAttachment(doc)) setDocumentError('No se pudo abrir el documento.');
+                                                        return;
+                                                    }
                                                     setDownloadingId(doc.id);
                                                     void onOpenDocument(doc)
                                                         .catch(err => {
@@ -551,7 +584,8 @@ const MemberPanel: React.FC<{
                                             <span className="text-sm text-gray-700">{doc.name}</span>
                                         )}
                                     </li>
-                                ))}
+                                    );
+                                })}
                             </ul>
                             {documentError && <p className="text-xs text-red-700 mt-2">{documentError}</p>}
                         </section>

@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { Shortlist, ShortlistClientField, ShortlistMember } from '../types';
-import { shortlistColumnLabel } from './shortlists';
+import { clientVisibleDocuments, shortlistColumnLabel } from './shortlists';
 
 /** Tabla con los datos que la sala muestra. No incluye el resto de la ficha del ATS. */
 export function downloadShortlistTable(shortlist: Shortlist, members: ShortlistMember[]): void {
@@ -32,7 +32,7 @@ export function downloadShortlistTable(shortlist: Shortlist, members: ShortlistM
             row.push((member.candidate?.tests || []).map(test => `${test.name}: ${test.summary}`).join('\n'));
         }
         if (shortlist.showDocuments) {
-            row.push((member.candidate?.documents || []).map(doc => doc.name).join('\n'));
+            row.push(clientVisibleDocuments(member).map(doc => doc.name).join('\n'));
         }
         return row;
     });

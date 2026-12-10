@@ -4,6 +4,7 @@ import { isMissingColumnError, isMissingTableError } from '../supabaseColumnErro
 import { toUuidOrNull } from '../uuid';
 import {
     canMoveShortlistColumn,
+    clientVisibleDocuments,
     createShortlistToken,
     isValidAccessDni,
     normalizeAccessDni,
@@ -325,6 +326,21 @@ function dbToShortlist(row: Record<string, unknown>, counts: ShortlistCounts = E
     };
 }
 
+function parseVisibleDocumentIds(row: Record<string, unknown>): string[] | null {
+    if (!Object.prototype.hasOwnProperty.call(row, 'visible_document_ids')) return null;
+    const raw = row.visible_document_ids;
+    if (raw == null) return null;
+    if (typeof raw === 'string') {
+        try {
+            return parseVisibleDocumentIds({ visible_document_ids: JSON.parse(raw) });
+        } catch {
+            return null;
+        }
+    }
+    if (!Array.isArray(raw)) return null;
+    return raw.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map(id => id.trim());
+}
+
 function dbToMember(row: Record<string, unknown>): ShortlistMember {
     const column = textOf(row.column_key);
     return {
@@ -343,6 +359,7 @@ function dbToMember(row: Record<string, unknown>): ShortlistMember {
         addedByName: textOf(row.added_by_name) || undefined,
         addedAt: textOf(row.added_at),
         marks: parseShortlistMarks(row.marks),
+        visibleDocumentIds: parseVisibleDocumentIds(row),
     };
 }
 
@@ -484,19 +501,25 @@ async function requireOpen(shortlistId: string): Promise<void> {
     if (!data || data.status !== 'open') throw new Error('Esta sala está cerrada.');
 }
 
+const MEMBER_SELECTS = [
+    `${SHORTLIST_MEMBER_COLUMNS}, marks, visible_document_ids`,
+    `${SHORTLIST_MEMBER_COLUMNS}, marks`,
+    SHORTLIST_MEMBER_COLUMNS,
+];
+
 async function loadRoom(shortlist: Shortlist): Promise<{ members: ShortlistMember[]; events: ShortlistEvent[] }> {
     const memberRows: Record<string, unknown>[] = [];
-    let memberColumns = `${SHORTLIST_MEMBER_COLUMNS}, marks`;
+    let selectIndex = 0;
     for (let from = 0; from < 200; from += 50) {
         const page = await supabase
             .from('shortlist_members')
-            .select(memberColumns)
+            .select(MEMBER_SELECTS[selectIndex])
             .eq('shortlist_id', shortlist.id)
             .eq('app_name', APP_NAME)
             .order('added_at', { ascending: true })
             .range(from, from + 49);
-        if (page.error && memberColumns.includes('marks') && isMissingColumnError(page.error)) {
-            memberColumns = SHORTLIST_MEMBER_COLUMNS;
+        if (page.error && isMissingColumnError(page.error) && selectIndex < MEMBER_SELECTS.length - 1) {
+            selectIndex += 1;
             from = -50;
             memberRows.length = 0;
             continue;
@@ -778,7 +801,10 @@ export const shortlistsApi = {
         if (shortlist.status !== 'open') return { ok: false, reason: 'closed' };
         if (normalizeAccessDni(dni) !== shortlist.accessDni) return { ok: false, reason: 'dni' };
         const room = await loadRoom(shortlist);
-        return { ok: true, shortlist, ...room };
+        const members = room.members.map(member => member.candidate
+            ? { ...member, candidate: { ...member.candidate, documents: clientVisibleDocuments(member) } }
+            : member);
+        return { ok: true, shortlist, members, events: room.events };
     },
 
     async membershipsForCandidate(candidateId: string): Promise<Pick<ShortlistMember, 'shortlistId' | 'column' | 'status'>[]> {
@@ -1031,6 +1057,21 @@ export const shortlistsApi = {
         if (error) throw new Error(error.message);
     },
 
+    async setVisibleDocuments(memberId: string, documentIds: string[]): Promise<void> {
+        const member = await readMember(memberId);
+        await requireOpen(member.shortlistId);
+        const ids = [...new Set(documentIds.map(id => id.trim()).filter(Boolean))];
+        const { error } = await supabase
+            .from('shortlist_members')
+            .update({ visible_document_ids: ids, updated_at: new Date().toISOString() })
+            .eq('id', memberId)
+            .eq('app_name', APP_NAME);
+        if (error && isMissingColumnError(error)) {
+            throw new Error('Falta actualizar la sala para elegir documentos. Ejecute la migración de shortlists.');
+        }
+        if (error) throw new Error(error.message);
+    },
+
     async clientAlertsFor(userId: string): Promise<UserAlert[]> {
         const creatorId = toUuidOrNull(userId);
         if (!creatorId) return [];
@@ -1134,14 +1175,14 @@ export const shortlistsApi = {
 async function readMember(memberId: string): Promise<ShortlistMember> {
     let result = await supabase
         .from('shortlist_members')
-        .select(`${SHORTLIST_MEMBER_COLUMNS}, marks`)
+        .select(MEMBER_SELECTS[0])
         .eq('id', memberId)
         .eq('app_name', APP_NAME)
         .maybeSingle();
-    if (result.error && isMissingColumnError(result.error)) {
+    for (let index = 1; result.error && isMissingColumnError(result.error) && index < MEMBER_SELECTS.length; index += 1) {
         result = await supabase
             .from('shortlist_members')
-            .select(SHORTLIST_MEMBER_COLUMNS)
+            .select(MEMBER_SELECTS[index])
             .eq('id', memberId)
             .eq('app_name', APP_NAME)
             .maybeSingle();

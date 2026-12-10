@@ -312,6 +312,26 @@ export const ShortlistsView: React.FC = () => {
                             }
                         })();
                     }}
+                    onSetVisibleDocuments={(memberId, documentIds) => {
+                        setRoom(current => current && ({
+                            ...current,
+                            members: current.members.map(member => member.id === memberId
+                                ? { ...member, visibleDocumentIds: documentIds }
+                                : member),
+                        }));
+                        void (async () => {
+                            setBusy(true);
+                            setError('');
+                            try {
+                                await shortlistsApi.setVisibleDocuments(memberId, documentIds);
+                            } catch (err) {
+                                setError(err instanceof Error ? err.message : 'No se pudo guardar la selección de documentos.');
+                                if (openId) await loadRoom(openId);
+                            } finally {
+                                setBusy(false);
+                            }
+                        })();
+                    }}
                 />
                 {formModal}
                 {clientPreview && (
