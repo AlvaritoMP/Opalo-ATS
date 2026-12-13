@@ -23,6 +23,7 @@ backend/*.log
 .env.local
 .env.production.local
 .env.development.local
+Tally_API.txt
 
 # Editor directories and files
 .vscode/*
