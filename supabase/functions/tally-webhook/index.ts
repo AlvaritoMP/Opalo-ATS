@@ -42,7 +42,9 @@ Deno.serve(async (req) => {
 
   try {
     const tallyData = await req.json()
-    console.log('📋 Webhook Tally recibido')
+    const formName = tallyData?.data?.formName || tallyData?.formName || 'Formulario sin nombre'
+    const fieldsCount = tallyData?.data?.fields?.length || tallyData?.fields?.length || 0
+    console.log(`📋 Webhook Tally recibido: "${formName}" con ${fieldsCount} campos`)
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
@@ -141,6 +143,8 @@ Deno.serve(async (req) => {
       })
     }
 
+    console.log('📋 Procesando archivos de Tally para candidato:', upsertResult.candidateId)
+
     const documents = await storeTallySubmissionFiles(supabase, {
       tallyData,
       processId: integration.process_id,
@@ -148,11 +152,10 @@ Deno.serve(async (req) => {
       appName: integration.app_name,
       candidateName: composeCandidateFullName(candidateData),
     })
-    if (documents.saved > 0) {
-      console.log(`📎 Documentos guardados: ${documents.saved}`)
-    }
+
+    console.log(`📎 Resultado archivos: guardados=${documents.saved}, omitidos=${documents.skipped}`)
     if (documents.warnings.length > 0) {
-      console.warn('⚠️ Documentos de Tally:', documents.warnings.join(' | '))
+      console.warn('⚠️ Advertencias de archivos:', documents.warnings.join(' | '))
     }
 
     return json({

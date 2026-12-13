@@ -51,7 +51,7 @@ export function normalizeMatchKey(value: string): string {
 
 function isFileUploadType(type: unknown): boolean {
   const normalized = textOf(type).toUpperCase().replace(/[\s-]+/g, '_')
-  return normalized === 'FILE_UPLOAD' || normalized === 'FILE'
+  return normalized === 'FILE_UPLOAD' || normalized === 'FILE' || normalized === 'SIGNATURE'
 }
 
 function fileFromValue(value: unknown): Omit<TallyUploadedFile, 'fieldLabel'> | null {
@@ -91,14 +91,56 @@ export function extractTallyUploadedFiles(tallyData: unknown): TallyUploadedFile
   const fields = Array.isArray(data?.fields) ? data.fields : Array.isArray(tally?.fields) ? tally.fields : []
   const files: TallyUploadedFile[] = []
 
+  console.log(`📁 Tally: ${fields.length} campos recibidos`)
+
+  const fileTypeFields: string[] = []
+
   for (const field of fields) {
     const row = asRecord(field)
-    if (!row || !isFileUploadType(row.type)) continue
-    const fieldLabel = textOf(row.label) || textOf(row.title) || 'Archivo'
+    if (!row) continue
+
+    const fieldType = textOf(row.type)
+    const fieldLabel = textOf(row.label) || textOf(row.title) || 'Campo'
+
+    if (!isFileUploadType(fieldType)) {
+      const upperType = fieldType.toUpperCase()
+      if (upperType.includes('FILE') || upperType.includes('UPLOAD') || upperType.includes('ATTACH') || upperType.includes('DOCUMENT')) {
+        console.log(`⚠️ Tally: Campo "${fieldLabel}" tiene tipo "${fieldType}" no reconocido como archivo`)
+        fileTypeFields.push(`${fieldLabel}:${fieldType}`)
+      }
+      continue
+    }
+
+    console.log(`📎 Tally: Campo de archivo encontrado: "${fieldLabel}" (${fieldType})`)
+
     const values = Array.isArray(row.value) ? row.value : row.value == null ? [] : [row.value]
+    console.log(`   └─ ${values.length} archivo(s) en el campo`)
+
+    if (values.length === 0) {
+      console.log(`   └─ ℹ️ El postulante no subió archivo en este campo`)
+    }
+
     for (const value of values) {
       const file = fileFromValue(value)
-      if (file) files.push({ ...file, fieldLabel })
+      if (file) {
+        console.log(`   └─ Archivo extraído: ${file.name} (${file.size} bytes)`)
+        files.push({ ...file, fieldLabel })
+      } else {
+        console.log(`   └─ ⚠️ No se pudo extraer archivo del valor:`, JSON.stringify(value).slice(0, 200))
+      }
+    }
+  }
+
+  console.log(`📁 Tally: Total de archivos extraídos: ${files.length}`)
+
+  if (files.length === 0 && fields.length > 0) {
+    const allTypes = fields.map((f) => {
+      const r = asRecord(f)
+      return r ? `${textOf(r.label)}:${textOf(r.type)}` : 'unknown'
+    })
+    console.log(`📋 Tally: Tipos de campos en el formulario: ${allTypes.join(', ')}`)
+    if (fileTypeFields.length > 0) {
+      console.log(`⚠️ Tally: Campos tipo archivo no reconocidos: ${fileTypeFields.join(', ')}`)
     }
   }
 
@@ -405,18 +447,38 @@ async function uploadBytes(
 }
 
 async function downloadTallyFile(file: TallyUploadedFile): Promise<{ bytes: Uint8Array; mime: string }> {
+  console.log(`⬇️ Descargando archivo: ${file.name} desde ${file.url.slice(0, 80)}...`)
+
   if (file.size > MAX_FILE_BYTES) {
     throw new Error(`${file.name} supera el tamaño máximo de 20 MB`)
   }
+
   const response = await fetch(file.url, { redirect: 'follow', signal: AbortSignal.timeout(25_000) })
-  if (!response.ok) throw new Error(`Tally no entregó ${file.name} (${response.status})`)
+
+  if (!response.ok) {
+    const errorBody = await response.text().catch(() => '')
+    console.error(`❌ Error descargando ${file.name}: HTTP ${response.status}`, errorBody.slice(0, 200))
+    throw new Error(`Tally no entregó ${file.name} (${response.status})`)
+  }
+
   const announced = Number(response.headers.get('content-length') || 0)
   if (announced > MAX_FILE_BYTES) throw new Error(`${file.name} supera el tamaño máximo de 20 MB`)
+
   const contentType = (response.headers.get('content-type') || '').toLowerCase()
-  if (contentType.includes('text/html')) throw new Error(`El enlace de ${file.name} ya no está disponible`)
+  console.log(`   └─ Content-Type: ${contentType}, Content-Length: ${announced}`)
+
+  if (contentType.includes('text/html')) {
+    const preview = await response.text().catch(() => '')
+    console.error(`❌ El enlace devolvió HTML en lugar del archivo:`, preview.slice(0, 300))
+    throw new Error(`El enlace de ${file.name} ya no está disponible`)
+  }
+
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (bytes.length === 0) throw new Error(`${file.name} llegó vacío`)
   if (bytes.length > MAX_FILE_BYTES) throw new Error(`${file.name} supera el tamaño máximo de 20 MB`)
+
+  console.log(`   └─ Descargado: ${bytes.length} bytes`)
+
   const mime = file.mimeType && file.mimeType !== 'application/octet-stream' ? file.mimeType : contentType.split(';')[0] || file.mimeType
   return { bytes, mime: mime || 'application/octet-stream' }
 }
@@ -433,7 +495,13 @@ export async function storeTallySubmissionFiles(
 ): Promise<TallyFileStoreResult> {
   const result: TallyFileStoreResult = { saved: 0, skipped: 0, warnings: [] }
   const files = extractTallyUploadedFiles(params.tallyData)
-  if (files.length === 0) return result
+
+  if (files.length === 0) {
+    console.log('📁 No se encontraron archivos en el envío de Tally')
+    return result
+  }
+
+  console.log(`📁 Se encontraron ${files.length} archivo(s) para guardar en Drive`)
 
   try {
     const session = await loadDriveSession(supabase, params.appName)
