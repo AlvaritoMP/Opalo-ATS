@@ -8,12 +8,11 @@
  * 
  * REQUIERE:
  * - TALLY_API_KEY: API key de Tally (https://tally.so/settings/api)
- * - SUPABASE_SERVICE_ROLE_KEY: Service role key de Supabase (desde Dashboard > Settings > API)
  * - GOOGLE_CLIENT_ID: OAuth client ID de Google
  * - GOOGLE_CLIENT_SECRET: OAuth client secret de Google
  * 
  * Uso:
- *   TALLY_API_KEY="..." SUPABASE_SERVICE_ROLE_KEY="..." GOOGLE_CLIENT_ID="..." GOOGLE_CLIENT_SECRET="..." node scripts/backfill-tally-files.mjs
+ *   TALLY_API_KEY="..." GOOGLE_CLIENT_ID="..." GOOGLE_CLIENT_SECRET="..." node scripts/backfill-tally-files.mjs
  * 
  * O con un archivo .env:
  *   node --env-file=.env.backfill scripts/backfill-tally-files.mjs
@@ -24,7 +23,7 @@ import { createClient } from '@supabase/supabase-js';
 // ============ CONFIGURACIÓN ============
 
 const SUPABASE_URL = 'https://afhiiplxqtodqxvmswor.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFmaGlpcGx4cXRvZHF4dm1zd29yIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjI4Njg4MTYsImV4cCI6MjA3ODQ0NDgxNn0.r9YmrHHajLsd5YHUkPnmD7UazpvmsW0TfqC5jy0_3ZU';
 const TALLY_API_KEY = process.env.TALLY_API_KEY;
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
@@ -39,7 +38,6 @@ const DRY_RUN = process.argv.includes('--dry-run');
 
 function validateEnv() {
   const missing = [];
-  if (!SUPABASE_SERVICE_ROLE_KEY) missing.push('SUPABASE_SERVICE_ROLE_KEY');
   if (!TALLY_API_KEY) missing.push('TALLY_API_KEY');
   if (!GOOGLE_CLIENT_ID) missing.push('GOOGLE_CLIENT_ID');
   if (!GOOGLE_CLIENT_SECRET) missing.push('GOOGLE_CLIENT_SECRET');
@@ -47,13 +45,13 @@ function validateEnv() {
   if (missing.length > 0) {
     console.error('❌ Variables de entorno faltantes:', missing.join(', '));
     console.log('\nUso:');
-    console.log('  TALLY_API_KEY="..." SUPABASE_SERVICE_ROLE_KEY="..." GOOGLE_CLIENT_ID="..." GOOGLE_CLIENT_SECRET="..." node scripts/backfill-tally-files.mjs');
+    console.log('  TALLY_API_KEY="..." GOOGLE_CLIENT_ID="..." GOOGLE_CLIENT_SECRET="..." node scripts/backfill-tally-files.mjs');
     console.log('\nO crea un archivo .env.backfill con las variables y ejecuta:');
     console.log('  node --env-file=.env.backfill scripts/backfill-tally-files.mjs');
     console.log('\nPara obtener las credenciales:');
     console.log('  - TALLY_API_KEY: https://tally.so/settings/api');
-    console.log('  - SUPABASE_SERVICE_ROLE_KEY: Dashboard > Settings > API > service_role');
     console.log('  - GOOGLE_CLIENT_ID/SECRET: Google Cloud Console > APIs & Services > Credentials');
+    console.log('                             (mismas credenciales usadas en Supabase Edge Functions)');
     process.exit(1);
   }
 }
@@ -336,9 +334,7 @@ async function main() {
   
   validateEnv();
   
-  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
   // 1. Cargar configuración de Google Drive
   console.log('\n📋 Cargando configuración de Google Drive...');
