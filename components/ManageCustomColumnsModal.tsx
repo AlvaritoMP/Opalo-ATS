@@ -123,6 +123,12 @@ export const ManageCustomColumnsModal: React.FC<ManageCustomColumnsModalProps> =
                                                     {REPORT_LABELS[col.reportNamePart] || col.reportNamePart}
                                                 </span>
                                             )}
+                                            {col.rowPaint?.mode === 'any' && (
+                                                <span className="text-red-700"> · pinta la fila si tiene valor</span>
+                                            )}
+                                            {col.rowPaint?.mode === 'values' && (
+                                                <span className="text-red-700"> · pinta la fila según la opción</span>
+                                            )}
                                             {col.type === 'select' && (
                                                 <span>
                                                     {' · '}

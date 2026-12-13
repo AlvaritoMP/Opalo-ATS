@@ -96,6 +96,18 @@ export interface SelectOptionStyle {
     underline?: boolean;
 }
 
+/**
+ * Pinta toda la fila del candidato según el valor de la columna.
+ * any: cualquier valor no vacío. values: solo los textos listados.
+ */
+export interface ColumnRowPaint {
+    mode: 'any' | 'values';
+    /** Fondo de la fila. En mode any, si falta, se usa rojo de alerta. */
+    color?: string;
+    /** Textos que disparan el pintado cuando mode es values. */
+    values?: string[];
+}
+
 // Columna personalizada para la tabla de alta densidad en procesos masivos
 export interface CustomColumn {
     id: string;
@@ -125,6 +137,8 @@ export interface CustomColumn {
      * El proceso lo inserta únicamente si quiere monitorear evaluaciones.
      */
     tracksAssessment?: 'barsit' | 'inteligencia' | 'personalidad' | 'riesgo' | 'atencion' | 'esfuerzo';
+    /** Pinta toda la fila cuando la celda tiene un valor, o uno de los valores indicados. */
+    rowPaint?: ColumnRowPaint;
 }
 
 /** Clasificación de columna para gráficos del Panel y agregaciones. */

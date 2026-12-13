@@ -51,6 +51,7 @@ function scoreColumnDef(col: CustomColumn): number {
     if (col.optionStyles && Object.keys(col.optionStyles).length) s += Object.keys(col.optionStyles).length;
     if (col.routeDestination) s += 2;
     if (col.dashboardSemanticField) s += 1;
+    if (col.rowPaint) s += 2;
     return s;
 }
 

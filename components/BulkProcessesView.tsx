@@ -170,6 +170,7 @@ import { BulkScheduleModal } from './BulkScheduleModal';
 import { AddColumnModal } from './AddColumnModal';
 import { BulkSelectDisplay, BulkSelectEditor } from './BulkSelectCell';
 import { selectOptionCss } from '../lib/selectOptionStyle';
+import { resolveCandidateRowPaintColor } from '../lib/columnRowPaint';
 import { ManageCustomColumnsModal } from './ManageCustomColumnsModal';
 import { BulkColumnVisibilityModal } from './BulkColumnVisibilityModal';
 import { TableTemplateModal, BulkTableTemplateLayout } from './TableTemplateModal';
@@ -2922,13 +2923,33 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
         void bulkCandidatesApi.clearTransferPendingReview(candidateId);
     }, [candidates, optimisticUpdates, applyOptimisticUpdate]);
 
+    const rowPaintColors = useMemo(() => {
+        const map = new Map<string, string>();
+        if (!customColumns.some(col => col.rowPaint)) return map;
+        for (const candidate of candidates) {
+            const color = resolveCandidateRowPaintColor(customColumns, columnId =>
+                resolveBulkTableCellValue(
+                    candidate,
+                    columnId,
+                    customColumns,
+                    columnValues,
+                    legacyColumnIdToName
+                )
+            );
+            if (color) map.set(candidate.id, color);
+        }
+        return map;
+    }, [candidates, customColumns, columnValues, legacyColumnIdToName]);
+
     const resolveRowBackground = useCallback((candidateId: string, isSelected: boolean): string | undefined => {
+        const painted = rowPaintColors.get(candidateId);
+        if (painted) return painted;
         if (isSelected) return SELECTED_ROW_BG;
         const base = candidates.find(c => c.id === candidateId);
         const optimistic = optimisticUpdates.get(candidateId);
         const pending = optimistic?.transferPendingReview ?? base?.transferPendingReview;
         return pending ? TRANSFER_PENDING_ROW_BG : undefined;
-    }, [candidates, optimisticUpdates]);
+    }, [candidates, optimisticUpdates, rowPaintColors]);
 
     const patchCandidateInterviewFields = useCallback((
         candidateId: string,
@@ -4823,17 +4844,20 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
 
     const buildTdStyle = useCallback((candidateId: string, colId: string): React.CSSProperties => {
         const meta = getCellMetaFor(candidateId, colId);
+        const painted = rowPaintColors.get(candidateId);
         const rowBg = resolveRowBackground(candidateId, selectedIds.has(candidateId));
         const sticky = getStickyColumnStyle(
             colId,
             visibleColumns,
             pinnedColumns,
             false,
-            meta?.bgColor ?? rowBg,
+            painted ?? meta?.bgColor ?? rowBg,
             columnWidths
         );
-        return { ...getColumnWidthStyle(colId, columnWidths), ...sticky };
-    }, [getCellMetaFor, visibleColumns, pinnedColumns, columnWidths, resolveRowBackground, selectedIds]);
+        const style: React.CSSProperties = { ...getColumnWidthStyle(colId, columnWidths), ...sticky };
+        if (painted) style.backgroundColor = painted;
+        return style;
+    }, [getCellMetaFor, visibleColumns, pinnedColumns, columnWidths, resolveRowBackground, selectedIds, rowPaintColors]);
 
     const buildThStyle = useCallback((colId: string): React.CSSProperties | undefined => {
         return getStickyColumnStyle(colId, visibleColumns, pinnedColumns, true, undefined, columnWidths);
@@ -6405,7 +6429,7 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
         const style: React.CSSProperties = { ...buildTdStyle(candidateId, colId) };
         const meta = getCellMetaFor(candidateId, colId);
 
-        if (!meta?.bgColor && idealProfileHeatMapFields.has(colId)) {
+        if (!rowPaintColors.get(candidateId) && !meta?.bgColor && idealProfileHeatMapFields.has(colId)) {
             const fieldScore = profileMatchScores.fieldScores.get(candidateId)?.get(colId);
             if (fieldScore !== undefined) {
                 const heat = getProfileMatchGradientStyle(fieldScore);
@@ -6415,7 +6439,7 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
         }
 
         return style;
-    }, [buildTdStyle, getCellMetaFor, idealProfileHeatMapFields, profileMatchScores.fieldScores]);
+    }, [buildTdStyle, getCellMetaFor, idealProfileHeatMapFields, profileMatchScores.fieldScores, rowPaintColors]);
 
     const renderCellCommentIndicator = (candidateId: string, colId: string) => {
         const comment = getCellMetaFor(candidateId, colId)?.comment;
@@ -8036,6 +8060,7 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
                                 const optimistic = optimisticUpdates.get(candidate.id);
                                 const displayCandidate = optimistic ? { ...candidate, ...optimistic } : candidate;
                                 const isTransferPending = !!displayCandidate.transferPendingReview;
+                                const rowPaintColor = rowPaintColors.get(candidate.id);
                                 const rowBg = resolveRowBackground(candidate.id, isSelected);
                                 const displayEmail = getDisplayEmail(displayCandidate.email);
                                 const displaySource = resolveStandardFieldValue('source', candidate.id, displayCandidate, columnValues, customColumns);
@@ -8046,29 +8071,38 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
                                     <tr
                                         key={candidate.id}
                                         data-bulk-candidate-row={candidate.id}
-                                        className={`hover:bg-gray-50 ${
+                                        className={rowPaintColor ? undefined : `hover:bg-gray-50 ${
                                             isSelected
                                                 ? 'bg-primary-50'
                                                 : isTransferPending
                                                   ? 'bg-yellow-50'
                                                   : ''
                                         }`}
+                                        style={rowPaintColor ? {
+                                            backgroundColor: rowPaintColor,
+                                            boxShadow: isSelected ? 'inset 3px 0 0 #2563eb' : undefined,
+                                        } : undefined}
                                         title={
-                                            isTransferPending
-                                                ? 'Candidato trasladado desde otro proceso. El resaltado se quita al editar o borrar alguna columna.'
-                                                : undefined
+                                            rowPaintColor
+                                                ? 'Fila marcada por una columna que pinta todo el registro.'
+                                                : isTransferPending
+                                                  ? 'Candidato trasladado desde otro proceso. El resaltado se quita al editar o borrar alguna columna.'
+                                                  : undefined
                                         }
                                         onDoubleClick={() => openDrawer(candidate, 'details')}
                                     >
                                         {process?.isBulkProcess && (
                                             <td
                                                 className={`${COMPACT_TD_CLASS} ${
-                                                    isSelected
-                                                        ? 'bg-primary-50'
-                                                        : isTransferPending
-                                                          ? 'bg-yellow-50'
-                                                          : 'bg-white'
+                                                    rowPaintColor
+                                                        ? ''
+                                                        : isSelected
+                                                          ? 'bg-primary-50'
+                                                          : isTransferPending
+                                                            ? 'bg-yellow-50'
+                                                            : 'bg-white'
                                                 }`}
+                                                style={rowPaintColor ? { backgroundColor: rowPaintColor } : undefined}
                                                 onClick={e => e.stopPropagation()}
                                                 onDoubleClick={e => e.stopPropagation()}
                                             >
@@ -8732,12 +8766,15 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
                                         })}
                                         <td
                                             className={`${COMPACT_TD_CLASS} ${
-                                                isSelected
-                                                    ? 'bg-primary-50'
-                                                    : isTransferPending
-                                                      ? 'bg-yellow-50'
-                                                      : 'bg-white'
+                                                rowPaintColor
+                                                    ? ''
+                                                    : isSelected
+                                                      ? 'bg-primary-50'
+                                                      : isTransferPending
+                                                        ? 'bg-yellow-50'
+                                                        : 'bg-white'
                                             }`}
+                                            style={rowPaintColor ? { backgroundColor: rowPaintColor } : undefined}
                                             onClick={(e) => e.stopPropagation()}
                                         >
                                             <div className="flex gap-1">
@@ -8786,6 +8823,7 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
                             columnWidths={columnWidths}
                             rowKeys={displayCandidates.map(c => c.id)}
                             selectedRowIds={selectedIds}
+                            rowBackgroundById={rowPaintColors}
                             offsetX={floatingRailOffsetX}
                             onOffsetXChange={handleFloatingRailOffsetChange}
                             onOffsetXCommit={handleFloatingRailOffsetCommit}

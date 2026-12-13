@@ -8,6 +8,7 @@ export interface BulkFloatingColumnRailProps {
     columnWidths?: Record<string, number>;
     rowKeys: string[];
     selectedRowIds?: Set<string>;
+    rowBackgroundById?: ReadonlyMap<string, string>;
     offsetX: number;
     onOffsetXChange: (offsetX: number) => void;
     onOffsetXCommit?: (offsetX: number) => void;
@@ -65,6 +66,7 @@ export const BulkFloatingColumnRail: React.FC<BulkFloatingColumnRailProps> = ({
     columnWidths,
     rowKeys,
     selectedRowIds,
+    rowBackgroundById,
     offsetX,
     onOffsetXChange,
     onOffsetXCommit,
@@ -350,18 +352,22 @@ export const BulkFloatingColumnRail: React.FC<BulkFloatingColumnRailProps> = ({
                 const metric = rowMetrics.get(rowKey);
                 if (!metric) return null;
                 const isSelected = selectedRowIds?.has(rowKey);
+                const painted = rowBackgroundById?.get(rowKey);
 
                 return (
                     <div
                         key={rowKey}
                         className={`absolute top-0 left-0 flex items-stretch border-b border-gray-100 pointer-events-none ${
-                            isSelected ? 'bg-primary-50' : 'bg-white'
+                            painted ? '' : isSelected ? 'bg-primary-50' : 'bg-white'
                         }`}
                         style={{
                             top: metric.top,
                             height: metric.height,
                             minHeight: metric.height,
-                            boxShadow: '2px 0 6px -2px rgba(0,0,0,0.08)',
+                            backgroundColor: painted,
+                            boxShadow: painted && isSelected
+                                ? 'inset 3px 0 0 #2563eb, 2px 0 6px -2px rgba(0,0,0,0.08)'
+                                : '2px 0 6px -2px rgba(0,0,0,0.08)',
                             ...railTransform,
                         }}
                     >

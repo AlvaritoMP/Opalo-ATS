@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Plus, Trash2, Bold, Italic, Underline } from 'lucide-react';
-import { CustomColumn, PsycholaboralReportNamePart, DashboardSemanticField, DASHBOARD_SEMANTIC_FIELD_OPTIONS, SelectOptionStyle } from '../types';
+import { CustomColumn, PsycholaboralReportNamePart, DashboardSemanticField, DASHBOARD_SEMANTIC_FIELD_OPTIONS, SelectOptionStyle, ColumnRowPaint } from '../types';
+import { ROW_PAINT_ALERT_COLOR } from '../lib/columnRowPaint';
 import { CELL_COLOR_PRESETS } from '../lib/bulkCellMeta';
 import { SELECT_TEXT_COLOR_PRESETS, compactSelectOptionStyle } from '../lib/selectOptionStyle';
 import { identityColumnIdFromLabel } from '../lib/candidateIdentity';
@@ -27,19 +28,29 @@ interface AddColumnModalProps {
 
 type ColumnType = CustomColumn['type'];
 
-type OptionDraft = { label: string; style: SelectOptionStyle };
+type RowPaintMode = 'none' | 'any' | 'values';
+
+type OptionDraft = { label: string; style: SelectOptionStyle; paintRow: boolean };
 
 function emptyOption(): OptionDraft {
-    return { label: '', style: {} };
+    return { label: '', style: {}, paintRow: false };
+}
+
+function rowPaintModeFromColumn(column?: CustomColumn | null): RowPaintMode {
+    if (column?.rowPaint?.mode === 'any') return 'any';
+    if (column?.rowPaint?.mode === 'values') return 'values';
+    return 'none';
 }
 
 function draftsFromColumn(column?: CustomColumn | null): OptionDraft[] {
     const labels = column?.options?.filter(o => o != null && String(o).trim() !== '') ?? [];
     if (labels.length === 0) return [emptyOption()];
     const styles = column?.optionStyles ?? {};
+    const paintValues = (column?.rowPaint?.mode === 'values' ? column.rowPaint.values : []) || [];
     return labels.map(label => ({
         label,
         style: { ...(styles[label] || {}) },
+        paintRow: paintValues.some(value => value.trim().toLowerCase() === label.trim().toLowerCase()),
     }));
 }
 
@@ -69,6 +80,7 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
     const [reportNamePart, setReportNamePart] = useState<'' | PsycholaboralReportNamePart>('');
     const [dashboardSemanticField, setDashboardSemanticField] = useState<'' | DashboardSemanticField>('');
     const [tracksAssessment, setTracksAssessment] = useState<'' | AssessmentTestId>('');
+    const [rowPaintMode, setRowPaintMode] = useState<RowPaintMode>('none');
 
     const routeColumns = useMemo(
         () => existingColumns.filter(c => c.type === 'route'),
@@ -92,6 +104,7 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
             setReportNamePart(editingColumn.reportNamePart ?? '');
             setDashboardSemanticField(editingColumn.dashboardSemanticField ?? '');
             setTracksAssessment(editingColumn.tracksAssessment ?? '');
+            setRowPaintMode(rowPaintModeFromColumn(editingColumn));
         } else if (isOpen) {
             setName('');
             setType('text');
@@ -101,6 +114,7 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
             setReportNamePart('');
             setDashboardSemanticField('');
             setTracksAssessment('');
+            setRowPaintMode('none');
         }
     }, [isOpen, editingColumn]);
 
@@ -133,7 +147,7 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
         }
 
         const cleanedOptions = options
-            .map(o => ({ label: o.label.trim(), style: compactSelectOptionStyle(o.style) }))
+            .map(o => ({ label: o.label.trim(), style: compactSelectOptionStyle(o.style), paintRow: o.paintRow }))
             .filter(o => o.label);
         if (type === 'select') {
             if (cleanedOptions.length === 0) {
@@ -172,6 +186,17 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
             }
         }
 
+        const effectiveRowPaintMode: RowPaintMode =
+            type === 'route' || type === 'route_cost'
+                ? 'none'
+                : type !== 'select' && rowPaintMode === 'values'
+                  ? 'none'
+                  : rowPaintMode;
+        if (effectiveRowPaintMode === 'values' && !cleanedOptions.some(option => option.paintRow)) {
+            alert('Marque «Pintar toda la fila» en al menos una opción, o elija otra forma de pintado.');
+            return;
+        }
+
         if (type === 'checkbox' && tracksAssessment) {
             const duplicate = existingColumns.find(
                 (col) => col.tracksAssessment === tracksAssessment && col.id !== editingColumn?.id
@@ -185,6 +210,16 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
         const optionStyles: Record<string, SelectOptionStyle> = {};
         for (const option of cleanedOptions) {
             if (option.style) optionStyles[option.label] = option.style;
+        }
+
+        let rowPaint: ColumnRowPaint | undefined;
+        if (effectiveRowPaintMode === 'any') {
+            rowPaint = { mode: 'any', color: ROW_PAINT_ALERT_COLOR };
+        } else if (effectiveRowPaintMode === 'values') {
+            rowPaint = {
+                mode: 'values',
+                values: cleanedOptions.filter(option => option.paintRow).map(option => option.label),
+            };
         }
 
         const column: CustomColumn = {
@@ -205,6 +240,7 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
                 ? { dashboardSemanticField }
                 : {}),
             ...(type === 'checkbox' && tracksAssessment ? { tracksAssessment } : {}),
+            ...(rowPaint ? { rowPaint } : {}),
         };
 
         if (isEditing && onEdit) {
@@ -221,6 +257,7 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
         setReportNamePart('');
         setDashboardSemanticField('');
         setTracksAssessment('');
+        setRowPaintMode('none');
         onClose();
     };
 
@@ -415,6 +452,50 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
                         </div>
                     )}
 
+                    {showMeaningFields && (
+                        <div className="rounded-lg border border-red-200 p-4 space-y-3">
+                            <div>
+                                <p className="text-xs font-semibold uppercase tracking-wide text-red-700">Opcional</p>
+                                <label className="block text-sm font-medium text-gray-900 mt-1">
+                                    Pintar toda la fila
+                                </label>
+                            </div>
+                            <p className="text-sm text-gray-600">
+                                Marca el registro completo en la tabla, no solo esta celda. Sirve para un descarte
+                                o para una alerta crítica que indica que ese candidato no se debe considerar.
+                            </p>
+                            <select
+                                value={type === 'select' ? rowPaintMode : rowPaintMode === 'values' ? 'none' : rowPaintMode}
+                                onChange={(e) => setRowPaintMode(e.target.value as RowPaintMode)}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                            >
+                                <option value="none">No pintar la fila</option>
+                                <option value="any">Pintar de rojo si la celda tiene cualquier valor</option>
+                                {type === 'select' && (
+                                    <option value="values">Pintar la fila solo con ciertas opciones</option>
+                                )}
+                            </select>
+                            {rowPaintMode === 'any' && type !== 'select' && (
+                                <p className="text-sm text-red-950 bg-red-50 border border-red-100 rounded-md p-3">
+                                    {type === 'checkbox'
+                                        ? 'La fila se pone roja cuando la casilla está marcada. Si está vacía, la fila no cambia.'
+                                        : 'La fila se pone roja en cuanto la celda tiene un dato. Si está vacía, la fila no cambia.'}
+                                </p>
+                            )}
+                            {rowPaintMode === 'any' && type === 'select' && (
+                                <p className="text-sm text-red-950 bg-red-50 border border-red-100 rounded-md p-3">
+                                    Cualquier opción elegida pinta toda la fila de rojo. Si la celda queda vacía, la fila no cambia.
+                                </p>
+                            )}
+                            {rowPaintMode === 'values' && type === 'select' && (
+                                <p className="text-sm text-red-950 bg-red-50 border border-red-100 rounded-md p-3">
+                                    En cada opción de abajo, marque «Pintar toda la fila». La fila usa el color de fondo de esa opción.
+                                    Si la opción no tiene color, la fila queda roja.
+                                </p>
+                            )}
+                        </div>
+                    )}
+
                     {type === 'select' && (
                         <div>
                             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -422,7 +503,8 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
                             </label>
                             <p className="text-sm text-gray-600 mb-2">
                                 Escriba cada valor que se podrá elegir. Hace falta al menos una opción.
-                                El color y el formato (negrita, cursiva, subrayado) se ven en la tabla cuando esa opción está elegida.
+                                El color y el formato (negrita, cursiva, subrayado) se ven en la celda cuando esa opción está elegida.
+                                Si eligió pintar la fila solo con ciertas opciones, marque cuáles disparan el color de toda la fila.
                                 {isEditing
                                     ? ' Al guardar, la lista queda actualizada en toda la tabla. Las filas que ya tenían un valor lo conservan aunque quite esa opción de la lista.'
                                     : ' Podrá agregar más opciones después, desde Editar columnas propias.'}
@@ -519,6 +601,17 @@ export const AddColumnModal: React.FC<AddColumnModalProps> = ({
                                             >
                                                 <Underline className="w-3.5 h-3.5" />
                                             </button>
+                                            {rowPaintMode === 'values' && (
+                                                <label className="flex items-center gap-2 text-sm text-gray-800 ml-1">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={option.paintRow}
+                                                        onChange={(e) => updateOption(index, { paintRow: e.target.checked })}
+                                                        className="w-4 h-4 text-red-600 rounded"
+                                                    />
+                                                    Pintar toda la fila
+                                                </label>
+                                            )}
                                         </div>
                                     </div>
                                     );
