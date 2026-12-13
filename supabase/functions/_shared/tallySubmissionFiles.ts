@@ -190,12 +190,13 @@ function asConfig(value: unknown): Record<string, unknown> {
   return asRecord(value) || {}
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; expiresIn: number }> {
-  const clientId = Deno.env.get('GOOGLE_CLIENT_ID') || ''
-  const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET') || ''
-  if (!clientId || !clientSecret) {
-    throw new Error('Faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET en la función.')
-  }
+const DRIVE_REFRESH_BACKEND = 'https://opalo-atsopalo-backend.bouasv.easypanel.host'
+
+async function refreshWithGoogleClient(
+  refreshToken: string,
+  clientId: string,
+  clientSecret: string
+): Promise<{ accessToken: string; expiresIn: number } | null> {
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -208,11 +209,35 @@ async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: 
   })
   const data = await response.json().catch(() => ({}))
   const accessToken = textOf(data.access_token)
+  if (!response.ok || !accessToken) return null
+  const expiresIn = typeof data.expires_in === 'number' ? data.expires_in : 3600
+  return { accessToken, expiresIn }
+}
+
+async function refreshWithBackend(refreshToken: string): Promise<{ accessToken: string; expiresIn: number }> {
+  const backend = (Deno.env.get('GOOGLE_DRIVE_BACKEND_URL') || DRIVE_REFRESH_BACKEND).replace(/\/$/, '')
+  const response = await fetch(`${backend}/api/auth/google/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  })
+  const data = await response.json().catch(() => ({}))
+  const accessToken = textOf(data.access_token) || textOf(data.accessToken)
   if (!response.ok || !accessToken) {
     throw new Error('No se pudo usar la conexión de Google Drive. Vuelva a conectarla en Configuración.')
   }
   const expiresIn = typeof data.expires_in === 'number' ? data.expires_in : 3600
   return { accessToken, expiresIn }
+}
+
+async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; expiresIn: number }> {
+  const clientId = Deno.env.get('GOOGLE_CLIENT_ID') || ''
+  const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET') || ''
+  if (clientId && clientSecret) {
+    const direct = await refreshWithGoogleClient(refreshToken, clientId, clientSecret)
+    if (direct) return direct
+  }
+  return refreshWithBackend(refreshToken)
 }
 
 async function driveFetch(
@@ -546,14 +571,12 @@ export async function storeTallySubmissionFiles(
         const { error } = await supabase.from('attachments').insert({
           id: crypto.randomUUID(),
           candidate_id: params.candidateId,
-          process_id: params.processId,
           name: fileName,
           url,
           type: downloaded.mime,
           size: downloaded.bytes.length,
           category: matchDocumentCategory(file.fieldLabel, categories),
           uploaded_at: new Date().toISOString(),
-          comment_id: null,
           app_name: params.appName,
         })
         if (error) throw new Error(error.message || 'No se pudo registrar el documento')

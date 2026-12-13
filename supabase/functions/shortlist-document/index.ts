@@ -78,24 +78,38 @@ function contentDisposition(name: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(cleaned)}`
 }
 
+const DRIVE_REFRESH_BACKEND = 'https://opalo-atsopalo-backend.bouasv.easypanel.host'
+
 async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; expiresIn: number }> {
   const clientId = Deno.env.get('GOOGLE_CLIENT_ID') || ''
   const clientSecret = Deno.env.get('GOOGLE_CLIENT_SECRET') || ''
-  if (!clientId || !clientSecret) {
-    throw new Error('La descarga de documentos no está lista en el servidor.')
+  if (clientId && clientSecret) {
+    const response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    })
+    const data = await response.json().catch(() => ({}))
+    const accessToken = textOf(data.access_token)
+    if (response.ok && accessToken) {
+      const expiresIn = typeof data.expires_in === 'number' ? data.expires_in : 3600
+      return { accessToken, expiresIn }
+    }
   }
-  const response = await fetch('https://oauth2.googleapis.com/token', {
+
+  const backend = (Deno.env.get('GOOGLE_DRIVE_BACKEND_URL') || DRIVE_REFRESH_BACKEND).replace(/\/$/, '')
+  const response = await fetch(`${backend}/api/auth/google/refresh`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: refreshToken }),
   })
   const data = await response.json().catch(() => ({}))
-  const accessToken = textOf(data.access_token)
+  const accessToken = textOf(data.access_token) || textOf(data.accessToken)
   if (!response.ok || !accessToken) {
     throw new Error('No se pudo usar la conexión de Google Drive. Vuelva a conectarla en Configuración.')
   }
