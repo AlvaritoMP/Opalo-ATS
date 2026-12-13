@@ -614,14 +614,12 @@ export async function storeTallySubmissionFiles(
         const { error } = await supabase.from('attachments').insert({
           id: crypto.randomUUID(),
           candidate_id: params.candidateId,
-          process_id: params.processId,
           name: fileName,
           url,
           type: downloaded.mime,
           size: downloaded.bytes.length,
           category: matchDocumentCategory(file.fieldLabel, categories),
           uploaded_at: new Date().toISOString(),
-          comment_id: null,
           app_name: params.appName,
         })
         if (error) throw new Error(error.message || 'No se pudo registrar el documento')
