@@ -540,7 +540,7 @@ export const BulkIdealProfileModal: React.FC<Props> = ({
                                                         {field.type === 'text' && (c.matchMode === 'contains' || !c.matchMode) && (
                                                             <p className="text-[10px] text-gray-400 leading-tight">
                                                                 Varias opciones (OR): sepárelas con coma, punto y coma, barra o |.
-                                                                Ej: <span className="font-mono">Los Olivos, San Miguel</span> o <span className="font-mono">1|2|3</span>
+                                                                Coincide la palabra completa: <span className="font-mono">no</span> no entra en <span className="font-mono">años</span>.
                                                             </p>
                                                         )}
                                                     </div>
@@ -589,6 +589,7 @@ export const BulkIdealProfileModal: React.FC<Props> = ({
                                                         {field.type === 'text' && (
                                                             <p className="text-[10px] text-gray-400 leading-tight">
                                                                 Varias exclusiones (OR): sepárelas con coma, ;, / o |.
+                                                                Solo la palabra completa: <span className="font-mono">no</span> no descarta <span className="font-mono">años</span>.
                                                             </p>
                                                         )}
                                                     </div>

@@ -130,6 +130,21 @@ function normalizeText(value: unknown): string {
         .replace(/[\u0300-\u036f]/g, '');
 }
 
+function escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Palabra o frase completa. «no» no coincide dentro de «años» (que queda «anos» al quitar la tilde). */
+function containsWholeTerm(text: string, term: string): boolean {
+    if (!term) return false;
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(term)}(?:$|[^a-z0-9])`, 'i');
+    return pattern.test(text);
+}
+
+function splitTextOptions(value: string): string[] {
+    return value.split(/[,;|/]+/).map(part => part.trim()).filter(Boolean);
+}
+
 function parseNumber(value: unknown): number | null {
     if (value === undefined || value === null || value === '') return null;
     const n = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
@@ -389,7 +404,7 @@ function scoreTextMatch(
     if (!i) return 100;
     if (!c) return 0;
 
-    const idealParts = i.split(/[,;|/]+/).map(p => p.trim()).filter(Boolean);
+    const idealParts = splitTextOptions(i);
 
     if (mode === 'exact') {
         if (idealParts.length > 1) {
@@ -398,12 +413,8 @@ function scoreTextMatch(
         return c === i ? 100 : 0;
     }
 
-    // contains: una sola coincidencia (o varias alternativas OR) = 100%
-    if (idealParts.length > 1) {
-        return idealParts.some(p => c.includes(p)) ? 100 : 0;
-    }
-    if (c.includes(i) || i.includes(c)) return 100;
-    return 0;
+    // contains: la palabra o frase completa, o cualquiera de las alternativas (OR) = 100%
+    return idealParts.some(part => containsWholeTerm(c, part)) ? 100 : 0;
 }
 
 function scoreTextExclude(candidateVal: unknown, excludeVal: unknown): number {
@@ -412,11 +423,8 @@ function scoreTextExclude(candidateVal: unknown, excludeVal: unknown): number {
     if (!e) return 100;
     if (!c) return 100;
 
-    const excludeParts = e.split(/[,;|/]+/).map(p => p.trim()).filter(Boolean);
-    if (excludeParts.length > 1) {
-        return excludeParts.some(p => c.includes(p)) ? 0 : 100;
-    }
-    if (c.includes(e) || e.includes(c)) return 0;
+    const excludeParts = splitTextOptions(e);
+    if (excludeParts.some(part => containsWholeTerm(c, part))) return 0;
     return 100;
 }
 
