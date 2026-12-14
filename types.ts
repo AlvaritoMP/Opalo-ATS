@@ -789,7 +789,10 @@ export interface Shortlist {
     title: string;
     clientId?: string;
     clientLabel?: string;
+    /** Primer DNI autorizado. En el enlace público es el DNI con el que entró esa persona. */
     accessDni: string;
+    /** Documentos que pueden abrir la sala. En el enlace público solo figura el que se usó para entrar. */
+    accessDnis: string[];
     token: string;
     status: ShortlistStatus;
     showDocuments: boolean;

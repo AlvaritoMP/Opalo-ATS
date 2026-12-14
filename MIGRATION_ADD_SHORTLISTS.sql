@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.shortlists (
     title TEXT NOT NULL,
     client_id UUID REFERENCES public.clients(id) ON DELETE SET NULL,
     client_label TEXT,
-    access_dni TEXT NOT NULL,
+    access_dni TEXT NOT NULL, -- uno o varios DNI, separados por coma
     token TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
     show_documents BOOLEAN NOT NULL DEFAULT TRUE,
@@ -121,6 +121,9 @@ ALTER TABLE public.shortlists ADD COLUMN IF NOT EXISTS table_columns JSONB;
 
 COMMENT ON COLUMN public.shortlists.table_columns IS
 'Columnas de la vista tabla. fixed: datos de la sala. data: nombres de columnas del proceso. El cliente solo lee esa vista.';
+
+COMMENT ON COLUMN public.shortlists.access_dni IS
+'DNI autorizados para entrar como cliente, separados por coma. El enlace más cualquiera de esos DNI abre la sala.';
 
 SELECT table_name
 FROM information_schema.tables

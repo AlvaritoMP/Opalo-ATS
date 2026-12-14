@@ -3,11 +3,13 @@ import { APP_NAME } from '../appConfig';
 import { isMissingColumnError, isMissingTableError } from '../supabaseColumnErrors';
 import { toUuidOrNull } from '../uuid';
 import {
+    accessDniIsAllowed,
+    assertAccessDnis,
     canMoveShortlistColumn,
     clientVisibleDocuments,
     createShortlistToken,
-    isValidAccessDni,
     normalizeAccessDni,
+    parseStoredAccessDnis,
 } from '../shortlists';
 import { composeWorkerFullName, identityFromDbRow } from '../candidateIdentity';
 import { buildLegacyColumnIdToName, normalizeColumnNameKey } from '../bulkTableColumns';
@@ -297,12 +299,14 @@ function persistCorrectedProse(
 }
 
 function dbToShortlist(row: Record<string, unknown>, counts: ShortlistCounts = EMPTY_COUNTS): Shortlist {
+    const accessDnis = parseStoredAccessDnis(textOf(row.access_dni));
     return {
         id: String(row.id),
         title: textOf(row.title),
         clientId: textOf(row.client_id) || undefined,
         clientLabel: textOf(row.client_label) || undefined,
-        accessDni: textOf(row.access_dni),
+        accessDni: accessDnis[0] || normalizeAccessDni(textOf(row.access_dni)),
+        accessDnis,
         token: textOf(row.token),
         status: row.status === 'closed' ? 'closed' : 'open',
         showDocuments: row.show_documents !== false,
@@ -544,7 +548,7 @@ export interface CreateShortlistInput {
     title: string;
     clientId?: string;
     clientLabel?: string;
-    accessDni: string;
+    accessDnis: string[];
     showDocuments: boolean;
     showAssessments: boolean;
     showProfile: boolean;
@@ -614,9 +618,8 @@ export const shortlistsApi = {
 
     async create(input: CreateShortlistInput): Promise<Shortlist> {
         const title = input.title.trim();
-        const dni = normalizeAccessDni(input.accessDni);
+        const dnis = assertAccessDnis(input.accessDnis);
         if (!title) throw new Error('Escriba un nombre para la sala.');
-        if (!isValidAccessDni(dni)) throw new Error('El DNI de acceso debe tener al menos 8 dígitos.');
         const inserted = await supabase
             .from('shortlists')
             .insert({
@@ -624,7 +627,7 @@ export const shortlistsApi = {
                 title,
                 client_id: toUuidOrNull(input.clientId) || null,
                 client_label: input.clientLabel?.trim() || null,
-                access_dni: dni,
+                access_dni: dnis.join(','),
                 token: createShortlistToken(),
                 status: 'open',
                 show_documents: input.showDocuments,
@@ -651,16 +654,15 @@ export const shortlistsApi = {
 
     async update(id: string, input: Omit<CreateShortlistInput, 'actor'>): Promise<Shortlist> {
         const title = input.title.trim();
-        const dni = normalizeAccessDni(input.accessDni);
+        const dnis = assertAccessDnis(input.accessDnis);
         if (!title) throw new Error('Escriba un nombre para la sala.');
-        if (!isValidAccessDni(dni)) throw new Error('El DNI de acceso debe tener al menos 8 dígitos.');
         const updated = await supabase
             .from('shortlists')
             .update({
                 title,
                 client_id: toUuidOrNull(input.clientId) || null,
                 client_label: input.clientLabel?.trim() || null,
-                access_dni: dni,
+                access_dni: dnis.join(','),
                 show_documents: input.showDocuments,
                 show_assessments: input.showAssessments,
                 show_profile: input.showProfile,
@@ -793,12 +795,14 @@ export const shortlistsApi = {
         if (!data) return { ok: false, reason: 'not_found' };
         const shortlist = dbToShortlist(data as Record<string, unknown>);
         if (shortlist.status !== 'open') return { ok: false, reason: 'closed' };
-        if (normalizeAccessDni(dni) !== shortlist.accessDni) return { ok: false, reason: 'dni' };
+        const entered = normalizeAccessDni(dni);
+        if (!accessDniIsAllowed(shortlist.accessDnis, entered)) return { ok: false, reason: 'dni' };
         const room = await loadRoom(shortlist);
         const members = room.members.map(member => member.candidate
             ? { ...member, candidate: { ...member.candidate, documents: clientVisibleDocuments(member) } }
             : member);
-        return { ok: true, shortlist, members, events: room.events };
+        const visible: Shortlist = { ...shortlist, accessDni: entered, accessDnis: [entered] };
+        return { ok: true, shortlist: visible, members, events: room.events };
     },
 
     async membershipsForCandidate(candidateId: string): Promise<Pick<ShortlistMember, 'shortlistId' | 'column' | 'status'>[]> {

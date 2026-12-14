@@ -917,10 +917,10 @@ const SCREEN_SECTIONS: HelpSection[] = [
                 </P>
                 <H3>Cómo se usa</H3>
                 <Ol items={[
-                    'En Shortlists pulse nueva sala y complete el formulario de abajo. Copie el enlace o envíelo por WhatsApp junto con el DNI. El buscador de la lista filtra por nombre, cliente o DNI.',
+                    'En Shortlists pulse nueva sala y complete el formulario de abajo. Copie el enlace o envíelo por WhatsApp junto con los DNI habilitados. El buscador de la lista filtra por nombre, cliente o DNI.',
                     'Ver como cliente abre esa misma sala dentro del ATS. Se pueden abrir fichas, documentos y clasificaciones. Los movimientos, comentarios y rechazos no se guardan.',
                     'Abra la ficha de un candidato, en un proceso o en un proceso masivo, y use Presentar en shortlist. Puede venir de cualquier etapa. Presentar no cambia su etapa ni su historial en el proceso.',
-                    'El cliente abre el enlace, escribe el DNI de acceso, comenta, clasifica con los íconos, avanza de paso o rechaza con sustento. En Agenda marca su disponibilidad una vez, para toda la sala.',
+                    'El cliente abre el enlace, escribe el DNI con el que se le dio acceso, comenta, clasifica con los íconos, avanza de paso o rechaza con sustento. En Agenda marca su disponibilidad una vez, para toda la sala.',
                     'Dentro de la sala, Tabla muestra a los candidatos en filas. Columnas cambia el encabezado, el dato, el orden y quita columnas. Esa tabla la ven el equipo y el cliente. El cliente solo lee, copia o descarga el Excel. Descargar, en el encabezado, guarda la tabla de los datos ya habilitados en la ficha.',
                     'Cerrar sala apaga el enlace. El historial queda para que el equipo actualice el proceso cuando lo decida. Editar conserva el enlace. Eliminar borra la sala y su historial. Reabrir vuelve a habilitar el mismo enlace.',
                 ]} />
@@ -931,7 +931,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                         ['Nombre', 'Cómo reconoce el equipo la sala, por ejemplo Finalistas analista de crédito.', 'Título interno y de la sala.'],
                         ['Cliente del ATS, si ya existe', 'Uno del catálogo, o Sin cliente del catálogo.', 'Si elige uno y el nombre de abajo está vacío, se copia la razón social.'],
                         ['Nombre del cliente o de la terna', 'Texto libre si el cliente no está en el catálogo.', 'Es la etiqueta que ve el equipo en la lista.'],
-                        ['DNI de acceso', 'Al menos 8 dígitos, el documento de quien revisa.', 'Es la clave del enlace. No es un usuario del ATS. Si lo cambia al editar, el DNI anterior deja de servir y el enlace sigue siendo el mismo.'],
+                        ['DNI de acceso', 'Al menos 8 dígitos por persona. Agregar otro DNI suma a alguien más.', 'Cada documento abre el mismo enlace. No es un usuario del ATS. Si quita un DNI al editar, esa persona deja de entrar y el enlace sigue siendo el mismo.'],
                         ['Documentos', 'Casilla.', 'Habilita documentos en la sala. En el detalle de cada persona, el equipo marca cuáles ve el cliente. La conclusión redactada del informe no se muestra.'],
                         ['Resultados de pruebas', 'Casilla.', 'El cliente ve los resultados de la batería.'],
                         ['Datos del candidato', 'Casilla. En cada fila, el encabezado que verá el cliente y el dato del postulante o de una columna del proceso.', 'Puede cambiar el título y elegir DNI u otro dato de la ficha. Sin dato elegido, esa fila no aparece. Agregar columna suma otro encabezado.'],

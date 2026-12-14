@@ -64,17 +64,101 @@ export function isValidAccessDni(value?: string | null): boolean {
     return normalizeAccessDni(value).length >= 8;
 }
 
+export const MAX_ACCESS_DNIS = 30;
+
+/** Lee los DNI guardados en la sala. Un valor antiguo, de un solo documento, sigue siendo válido. */
+export function parseStoredAccessDnis(value?: string | null): string[] {
+    const seen = new Set<string>();
+    const dnis: string[] = [];
+    for (const part of String(value || '').split(/[,;\n]+/)) {
+        const groups = part.trim().split(/\s+/).map(chunk => normalizeAccessDni(chunk)).filter(Boolean);
+        const tokens = groups.length > 1 && groups.every(group => group.length >= 8)
+            ? groups
+            : [normalizeAccessDni(part)];
+        for (const dni of tokens) {
+            if (dni.length < 8 || seen.has(dni)) continue;
+            seen.add(dni);
+            dnis.push(dni);
+        }
+    }
+    return dnis;
+}
+
+/** Separa lo que escribió el equipo: un DNI por campo, o varios en el mismo campo separados por coma, espacio o salto de línea. */
+export function collectAccessDnis(values: string[]): { dnis: string[]; invalid: string[] } {
+    const invalid: string[] = [];
+    const chunks: string[] = [];
+    for (const value of values) {
+        const trimmed = value.trim();
+        if (!trimmed) continue;
+        if (/[,;\n]/.test(trimmed)) {
+            for (const piece of trimmed.split(/[,;\n]+/)) {
+                const text = piece.trim();
+                if (text) chunks.push(text);
+            }
+            continue;
+        }
+        const groups = trimmed.split(/\s+/).filter(Boolean);
+        const normalizedGroups = groups.map(group => normalizeAccessDni(group));
+        if (groups.length > 1 && normalizedGroups.every(group => group.length >= 8)) {
+            chunks.push(...groups);
+            continue;
+        }
+        chunks.push(trimmed);
+    }
+    const seen = new Set<string>();
+    const dnis: string[] = [];
+    for (const chunk of chunks) {
+        const dni = normalizeAccessDni(chunk);
+        if (dni.length < 8) {
+            invalid.push(chunk);
+            continue;
+        }
+        if (seen.has(dni)) continue;
+        seen.add(dni);
+        dnis.push(dni);
+    }
+    return { dnis, invalid };
+}
+
+export function assertAccessDnis(values: string[]): string[] {
+    const { dnis, invalid } = collectAccessDnis(values);
+    if (invalid.length > 0) {
+        throw new Error(`Cada DNI de acceso debe tener al menos 8 dígitos. Revise: ${invalid.join(', ')}.`);
+    }
+    if (dnis.length === 0) throw new Error('Agregue al menos un DNI de acceso.');
+    if (dnis.length > MAX_ACCESS_DNIS) throw new Error(`Puede habilitar hasta ${MAX_ACCESS_DNIS} DNI en una sala.`);
+    return dnis;
+}
+
+export function accessDniIsAllowed(allowed: string[], entered?: string | null): boolean {
+    const dni = normalizeAccessDni(entered);
+    return dni.length >= 8 && allowed.includes(dni);
+}
+
+export function formatAccessDnis(dnis: string[], limit = 0): string {
+    const clean = dnis.filter(Boolean);
+    if (limit > 0 && clean.length > limit) {
+        return `${clean.slice(0, limit).join(', ')} y ${clean.length - limit} más`;
+    }
+    return clean.join(', ');
+}
+
 export function buildPublicShortlistUrl(token: string): string {
     const url = new URL(window.location.origin);
     url.searchParams.set('sala', token);
     return url.toString();
 }
 
-export function shareShortlistOnWhatsApp(input: { title: string; token: string; accessDni: string; clientLabel?: string }): void {
+export function shareShortlistOnWhatsApp(input: { title: string; token: string; accessDni?: string; accessDnis?: string[]; clientLabel?: string }): void {
     const url = buildPublicShortlistUrl(input.token);
+    const dnis = input.accessDnis?.length ? input.accessDnis : parseStoredAccessDnis(input.accessDni);
     const greeting = input.clientLabel
         ? `Hola. Le compartimos la presentación de candidatos de ${input.clientLabel}.`
         : 'Hola. Le compartimos una presentación de candidatos.';
+    const dniLine = dnis.length <= 1
+        ? `Use este DNI para ingresar: ${dnis[0] || ''}`
+        : ['Puede ingresar con su DNI. Están habilitados:', ...dnis].join('\n');
     const text = [
         greeting,
         input.title,
@@ -82,7 +166,7 @@ export function shareShortlistOnWhatsApp(input: { title: string; token: string; 
         'Entre con este enlace:',
         url,
         '',
-        `Use este DNI para ingresar: ${input.accessDni}`,
+        dniLine,
     ].join('\n');
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
 }

@@ -38,6 +38,18 @@ function normalizeDni(value: unknown): string {
   return String(value || '').replace(/\D/g, '')
 }
 
+function storedAccessDnis(value: unknown): string[] {
+  const seen = new Set<string>()
+  const dnis: string[] = []
+  for (const part of String(value || '').split(/[,;\s]+/)) {
+    const dni = part.replace(/\D/g, '')
+    if (dni.length < 8 || seen.has(dni)) continue
+    seen.add(dni)
+    dnis.push(dni)
+  }
+  return dnis
+}
+
 function driveFileId(url: string): string | null {
   const patterns = [
     /\/file\/d\/([a-zA-Z0-9_-]+)/,
@@ -147,7 +159,7 @@ Deno.serve(async (req) => {
     const room = roomQuery.data
     if (!room) return json({ error: 'Enlace no válido.' }, 404)
     if (room.status !== 'open') return json({ error: 'Esta sala ya no está disponible.' }, 403)
-    if (normalizeDni(room.access_dni) !== dni) return json({ error: 'El DNI no corresponde a esta sala.' }, 403)
+    if (!storedAccessDnis(room.access_dni).includes(dni)) return json({ error: 'El DNI no corresponde a esta sala.' }, 403)
     if (room.show_documents === false) return json({ error: 'Los documentos no están habilitados en esta sala.' }, 403)
 
     const attachmentQuery = await supabase

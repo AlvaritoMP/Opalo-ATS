@@ -65,7 +65,7 @@ async function openShortlistDocument(shortlist: Shortlist, doc: ShortlistDocumen
     if (isGoogleDriveFileUrl(doc.url)) {
         await downloadShortlistDocument({
             token: shortlist.token,
-            dni: shortlist.accessDni,
+            dni: shortlist.accessDni || shortlist.accessDnis[0] || '',
             attachmentId: doc.id,
             fallbackName: doc.name,
         });
