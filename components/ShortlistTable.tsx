@@ -12,7 +12,7 @@ import {
     visibleShortlistTableColumns,
     type ShortlistTableColumn,
 } from '../lib/shortlistTable';
-import type { Shortlist, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableLayout } from '../types';
+import type { Shortlist, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
 
 type ViewMode = 'board' | 'table';
 
@@ -149,6 +149,41 @@ const ShortlistTable: React.FC<{
         });
     };
 
+    const persistColumns = async (next: ShortlistTableColumn[]) => {
+        if (!onSaveLayout) return;
+        const specs: ShortlistTableColumnSpec[] = next.map(column => ({
+            kind: column.kind,
+            key: column.kind === 'data' ? (column.source || column.label) : column.id,
+            label: column.label.trim() || undefined,
+        }));
+        if (!specs.some(column => column.kind === 'fixed' && column.key === 'name')) {
+            specs.unshift({ kind: 'fixed', key: 'name', label: 'Candidato' });
+        }
+        await onSaveLayout({
+            fixed: specs.flatMap(column => column.kind === 'fixed' ? [column.key as ShortlistTableFixedId] : []),
+            data: specs.flatMap(column => column.kind === 'data' ? [column.key] : []),
+            columns: specs,
+        });
+    };
+
+    const removeColumn = (index: number) => {
+        const column = columns[index];
+        if (!column || column.id === 'name') return;
+        void persistColumns(columns.filter((_, itemIndex) => itemIndex !== index)).catch(() => {
+            setNotice('No se pudo quitar la columna.');
+        });
+    };
+
+    const reorderColumn = (from: number, to: number) => {
+        if (from === to || from < 0 || to < 0 || from >= columns.length || to >= columns.length) return;
+        const next = [...columns];
+        const [item] = next.splice(from, 1);
+        next.splice(to, 0, item);
+        void persistColumns(next).catch(() => {
+            setNotice('No se pudo cambiar el orden.');
+        });
+    };
+
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -174,7 +209,7 @@ const ShortlistTable: React.FC<{
             </div>
             <p className="text-sm text-gray-600">
                 {canChooseColumns
-                    ? 'En Columnas puede cambiar el encabezado, el orden y qué datos se publican. Quien abra la sala, incluido el cliente, ve esta tabla. El cliente no puede cambiarla: solo lee, copia o descarga el Excel.'
+                    ? 'Arrastre un encabezado para cambiar el orden, o pulse × para quitarlo. Paso, Estado y Proceso se mueven y se quitan como el resto. En Columnas también puede cambiar el título. El cliente ve esta tabla y no puede editarla.'
                     : 'Vista de solo lectura. Puede seleccionar celdas para copiarlas, copiar la tabla completa o descargar el Excel.'}
             </p>
             {notice && <p className="text-sm text-gray-700">{notice}</p>}
@@ -192,15 +227,54 @@ const ShortlistTable: React.FC<{
                             {columns.map((column, index) => {
                                 const mark = sort?.id === column.id ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : '';
                                 const pinName = column.id === 'name' && index === 0;
+                                const locked = column.id === 'name';
                                 return (
                                     <th
                                         key={column.id}
                                         scope="col"
+                                        onDragOver={event => {
+                                            if (!canChooseColumns) return;
+                                            event.preventDefault();
+                                        }}
+                                        onDrop={event => {
+                                            if (!canChooseColumns) return;
+                                            event.preventDefault();
+                                            const raw = event.dataTransfer.getData('text/plain');
+                                            if (!/^\d+$/.test(raw)) return;
+                                            reorderColumn(Number(raw), index);
+                                        }}
                                         className={`px-3 py-2 text-left font-medium text-gray-700 border-b border-gray-200 whitespace-nowrap ${pinName ? 'sticky left-0 z-20 bg-gray-50' : ''}`}
                                     >
-                                        <button type="button" onClick={() => toggleSort(column)} className="hover:text-gray-900">
-                                            {column.label}{mark}
-                                        </button>
+                                        <span className="inline-flex items-center gap-1">
+                                            {canChooseColumns && (
+                                                <span
+                                                    draggable
+                                                    onDragStart={event => {
+                                                        event.dataTransfer.setData('text/plain', String(index));
+                                                        event.dataTransfer.effectAllowed = 'move';
+                                                    }}
+                                                    className="cursor-grab text-gray-400 select-none px-0.5"
+                                                    title="Arrastrar para cambiar el orden"
+                                                    aria-label={`Mover ${column.label}`}
+                                                >
+                                                    ⋮⋮
+                                                </span>
+                                            )}
+                                            <button type="button" onClick={() => toggleSort(column)} className="hover:text-gray-900">
+                                                {column.label}{mark}
+                                            </button>
+                                            {canChooseColumns && !locked && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeColumn(index)}
+                                                    className="text-gray-400 hover:text-red-700 px-1"
+                                                    title="Quitar columna"
+                                                    aria-label={`Quitar ${column.label}`}
+                                                >
+                                                    ×
+                                                </button>
+                                            )}
+                                        </span>
                                     </th>
                                 );
                             })}
@@ -345,16 +419,11 @@ const ColumnPicker: React.FC<{
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <p className="text-sm font-medium text-gray-900">Columnas de la tabla</p>
-                    <p className="text-xs text-gray-500 mt-0.5">El encabezado es el título de la columna. Subir y bajar cambian el orden. Quitar la elimina de la tabla.</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Puede quitar o cambiar de lugar Paso, Estado y Proceso, igual que las demás. El encabezado es el título que ve el cliente.</p>
                 </div>
                 <button type="button" onClick={onClose} className="text-sm text-gray-500">Cerrar</button>
             </div>
             <div className="space-y-2">
-                <div className="hidden sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] gap-2 text-[11px] text-gray-500">
-                    <span>Encabezado</span>
-                    <span>Dato</span>
-                    <span />
-                </div>
                 {draft.map((column, index) => {
                     const locked = column.kind === 'fixed' && column.key === 'name';
                     const origin = column.kind === 'fixed' ? fixedColumnLabel(column.key) : column.key;
@@ -366,7 +435,12 @@ const ColumnPicker: React.FC<{
                         : [];
                     const knownSource = dataChoices.some(name => normalizeColumnNameKey(name) === normalizeColumnNameKey(column.key));
                     return (
-                        <div key={column.id} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] gap-2 items-center">
+                        <div key={column.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5">
+                            <div className="flex gap-1 shrink-0">
+                                <button type="button" disabled={index === 0} onClick={() => move(index, -1)} className="px-2 py-1 text-xs rounded-lg border border-gray-300 bg-white disabled:opacity-40">Subir</button>
+                                <button type="button" disabled={index === draft.length - 1} onClick={() => move(index, 1)} className="px-2 py-1 text-xs rounded-lg border border-gray-300 bg-white disabled:opacity-40">Bajar</button>
+                                <button type="button" disabled={locked} onClick={() => setDraft(current => current.filter((_, itemIndex) => itemIndex !== index))} className="px-2 py-1 text-xs rounded-lg border border-gray-300 bg-white text-red-700 disabled:opacity-40">Quitar</button>
+                            </div>
                             <input
                                 value={column.label}
                                 onChange={event => setDraft(current => current.map((item, itemIndex) => (
@@ -380,7 +454,7 @@ const ColumnPicker: React.FC<{
                                 }}
                                 aria-label={`Encabezado de ${origin}`}
                                 placeholder={origin}
-                                className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                                className="min-w-[8rem] flex-1 border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
                             />
                             {column.kind === 'data' ? (
                                 <select
@@ -395,19 +469,14 @@ const ColumnPicker: React.FC<{
                                         }));
                                     }}
                                     aria-label={`Dato de ${column.label || origin}`}
-                                    className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                                    className="min-w-[8rem] border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
                                 >
                                     {!knownSource && <option value={column.key}>{column.key}</option>}
                                     {dataChoices.map(name => <option key={normalizeColumnNameKey(name)} value={name}>{name}</option>)}
                                 </select>
                             ) : (
-                                <span className="text-sm text-gray-500 truncate">{origin}</span>
+                                <span className="text-xs text-gray-500">{origin}</span>
                             )}
-                            <div className="flex gap-1">
-                                <button type="button" disabled={index === 0} onClick={() => move(index, -1)} className="px-2 py-1 text-xs rounded-lg border border-gray-300 disabled:opacity-40">Subir</button>
-                                <button type="button" disabled={index === draft.length - 1} onClick={() => move(index, 1)} className="px-2 py-1 text-xs rounded-lg border border-gray-300 disabled:opacity-40">Bajar</button>
-                                <button type="button" disabled={locked} onClick={() => setDraft(current => current.filter((_, itemIndex) => itemIndex !== index))} className="px-2 py-1 text-xs rounded-lg border border-gray-300 text-red-700 disabled:opacity-40">Quitar</button>
-                            </div>
                         </div>
                     );
                 })}
