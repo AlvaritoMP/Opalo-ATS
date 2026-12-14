@@ -849,11 +849,22 @@ export type ShortlistTableFixedId =
     | 'documents'
     | 'tests';
 
+/** Una columna de la vista tabla, con su orden y el encabezado que ve el cliente. */
+export interface ShortlistTableColumnSpec {
+    kind: 'fixed' | 'data';
+    /** Id de la sala, o nombre del dato del postulante. */
+    key: string;
+    /** Título visible. Si falta, se usa el nombre del dato. */
+    label?: string;
+}
+
 /** Columnas visibles de la vista tabla, compartidas por el equipo y el cliente. */
 export interface ShortlistTableLayout {
     fixed: ShortlistTableFixedId[];
     /** Nombres de columnas del proceso. El cliente solo recibe estos valores. */
     data: string[];
+    /** Orden y encabezados. Si está presente, define la tabla. */
+    columns?: ShortlistTableColumnSpec[];
 }
 
 /** Un dato que la sala puede mostrar al cliente. La conclusión del informe no es un dato seleccionable. */

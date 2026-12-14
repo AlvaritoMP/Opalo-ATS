@@ -8,12 +8,18 @@ function normalized(value: unknown): string {
     return String(value ?? '').trim().toLowerCase();
 }
 
+/** La tabla muestra la celda vacía como «-». Ese guion, y los equivalentes, no son un dato. */
+function isBlankPaintText(value: string): boolean {
+    const text = value.trim().toLowerCase();
+    return text === '' || text === '-' || text === '—' || text === '–' || text === 'n/a' || text === 'na' || text === 's/d';
+}
+
 export function cellCountsAsRowPaintValue(column: CustomColumn, value: unknown): boolean {
     if (column.type === 'checkbox') {
         return value === true || value === 'true' || value === '1' || value === 1;
     }
     if (value === undefined || value === null || value === false) return false;
-    if (typeof value === 'string') return value.trim() !== '';
+    if (typeof value === 'string') return !isBlankPaintText(value);
     return true;
 }
 
@@ -27,7 +33,7 @@ export function resolveColumnRowPaintColor(column: CustomColumn, value: unknown)
     }
 
     const raw = String(value ?? '').trim();
-    if (!raw) return undefined;
+    if (isBlankPaintText(raw)) return undefined;
     const listed = paint.values || [];
     const match = listed.find(item => normalized(item) === normalized(raw));
     if (!match) return undefined;

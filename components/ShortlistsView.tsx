@@ -6,8 +6,8 @@ import { ShortlistSurface } from './ShortlistTable';
 import { clientsApi } from '../lib/api/clients';
 import { shortlistsApi, ShortlistSchemaError } from '../lib/api/shortlists';
 import { buildPublicShortlistUrl, isValidAccessDni, normalizeAccessDni, shareShortlistOnWhatsApp } from '../lib/shortlists';
-import { editorFieldsFromSaved, optionToField, SHORTLIST_FIELD_OPTIONS } from '../lib/shortlistClientFields';
-import { setBulkSelectedProcessId } from '../lib/bulkTableColumns';
+import { editorFieldsFromSaved, optionToField, publishableClientFields, SHORTLIST_CANDIDATE_COLUMNS, SHORTLIST_FIELD_OPTIONS } from '../lib/shortlistClientFields';
+import { normalizeColumnNameKey, setBulkSelectedProcessId } from '../lib/bulkTableColumns';
 import { toggleShortlistMark } from '../lib/shortlistPeople';
 import { toUuidOrNull } from '../lib/uuid';
 import type { Client, Shortlist, ShortlistActor, ShortlistClientField, ShortlistColumnKey, ShortlistEvent, ShortlistMember } from '../types';
@@ -508,43 +508,170 @@ const ClientFieldsEditor: React.FC<{
     onChange: (fields: ShortlistClientField[]) => void;
     hasPeople: boolean;
 }> = ({ fields, columns, onChange, hasPeople }) => {
+    const [headerDraft, setHeaderDraft] = useState<Record<string, string>>({});
+    const candidateKeys = useMemo(
+        () => new Set(SHORTLIST_CANDIDATE_COLUMNS.map(column => normalizeColumnNameKey(column.label))),
+        [],
+    );
+
     const setColumn = (option: (typeof SHORTLIST_FIELD_OPTIONS)[number], name: string) => {
         if (!name) {
+            setHeaderDraft(prev => {
+                const next = { ...prev };
+                delete next[option.id];
+                return next;
+            });
             onChange(fields.filter(field => field.id !== option.id));
             return;
         }
-        const next = { ...optionToField(option), columnNames: [name] };
-        const exists = fields.some(field => field.id === option.id);
-        onChange(exists ? fields.map(field => field.id === option.id ? next : field) : [...fields, next]);
+        const current = fields.find(field => field.id === option.id);
+        const previous = current?.columnNames?.[0] || '';
+        const typed = (headerDraft[option.id] ?? current?.label ?? option.label).trim();
+        const followsSource = !typed || typed === option.label || typed === previous;
+        const label = followsSource ? name : typed;
+        setHeaderDraft(prev => {
+            if (!(option.id in prev)) return prev;
+            const next = { ...prev };
+            delete next[option.id];
+            return next;
+        });
+        const next = { ...optionToField(option), label, columnNames: [name] };
+        onChange(current ? fields.map(field => field.id === option.id ? next : field) : [...fields, next]);
+    };
+
+    const setHeader = (option: (typeof SHORTLIST_FIELD_OPTIONS)[number], label: string) => {
+        const current = fields.find(field => field.id === option.id);
+        if (!current) {
+            setHeaderDraft(prev => ({ ...prev, [option.id]: label }));
+            return;
+        }
+        onChange(fields.map(field => field.id === option.id ? { ...field, label } : field));
+    };
+
+    const extras = fields.filter(field => field.kind === 'column');
+
+    const addExtra = () => {
+        onChange([...fields, {
+            id: `column:extra:${Date.now()}`,
+            label: '',
+            kind: 'column',
+        }]);
+    };
+
+    const setExtra = (id: string, patch: Partial<ShortlistClientField>) => {
+        onChange(fields.map(field => field.id === id ? { ...field, ...patch } : field));
     };
 
     return (
         <div className="border border-gray-200 rounded-lg p-3 space-y-2 bg-gray-50">
-            <p className="text-xs text-gray-500">Elija, para cada dato, la columna de los procesos de estas personas. El cliente ve esa celda.</p>
-            {!hasPeople && <p className="text-xs text-gray-400">Agregue personas a la sala para ver las columnas de sus procesos.</p>}
-            {hasPeople && columns.length === 0 && <p className="text-xs text-gray-400">Esos procesos no tienen columnas para mostrar.</p>}
-            <div className="max-h-64 overflow-y-auto space-y-2">
+            <p className="text-xs text-gray-500">El encabezado es el título que ve el cliente. El dato es un campo del postulante, como el DNI, o una columna del proceso.</p>
+            {!hasPeople && <p className="text-xs text-gray-400">Las columnas propias de cada proceso aparecen al agregar postulantes. DNI y los demás datos de la ficha ya se pueden elegir.</p>}
+            <div className="max-h-72 overflow-y-auto space-y-2">
+                <div className="grid grid-cols-[9.5rem_1fr_1.75rem] gap-2 text-[11px] text-gray-500">
+                    <span>Encabezado</span>
+                    <span>Dato</span>
+                    <span />
+                </div>
                 {SHORTLIST_FIELD_OPTIONS.map(option => {
                     const field = fields.find(item => item.id === option.id);
                     const selected = field?.columnNames?.[0] || '';
-                    const known = columns.some(name => name === selected);
+                    const header = field ? field.label : (headerDraft[option.id] ?? option.label);
                     return (
-                        <label key={option.id} className="grid grid-cols-[9.5rem_1fr] items-center gap-2">
-                            <span>{option.label}</span>
-                            <select
-                                value={selected}
-                                onChange={event => setColumn(option, event.target.value)}
+                        <div key={option.id} className="grid grid-cols-[9.5rem_1fr_1.75rem] items-center gap-2">
+                            <input
+                                value={header}
+                                onChange={event => setHeader(option, event.target.value)}
+                                onBlur={event => {
+                                    if (event.target.value.trim() || !selected) return;
+                                    setHeader(option, selected);
+                                }}
+                                aria-label={`Encabezado de ${option.label}`}
                                 className="w-full border border-gray-300 rounded-lg px-2 py-1 text-xs bg-white"
+                            />
+                            <DataSelect
+                                value={selected}
+                                columns={columns}
+                                candidateKeys={candidateKeys}
+                                onChange={name => setColumn(option, name)}
+                            />
+                            <span />
+                        </div>
+                    );
+                })}
+                {extras.map(field => {
+                    const selected = field.columnNames?.[0] || field.columnName || '';
+                    return (
+                        <div key={field.id} className="grid grid-cols-[9.5rem_1fr_1.75rem] items-center gap-2">
+                            <input
+                                value={field.label}
+                                placeholder={selected || 'Encabezado'}
+                                onChange={event => setExtra(field.id, { label: event.target.value })}
+                                aria-label="Encabezado de la columna"
+                                className="w-full border border-gray-300 rounded-lg px-2 py-1 text-xs bg-white"
+                            />
+                            <DataSelect
+                                value={selected}
+                                columns={columns}
+                                candidateKeys={candidateKeys}
+                                emptyLabel="Elegir dato"
+                                onChange={name => {
+                                    const typed = field.label.trim();
+                                    const followsSource = !typed || typed === selected;
+                                    setExtra(field.id, {
+                                        label: followsSource ? name : field.label,
+                                        columnName: name || undefined,
+                                        columnNames: name ? [name] : undefined,
+                                    });
+                                }}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => onChange(fields.filter(item => item.id !== field.id))}
+                                className="text-xs text-gray-500 hover:text-red-700"
+                                aria-label="Quitar columna"
                             >
-                                <option value="">No mostrar</option>
-                                {selected && !known && <option value={selected}>{selected}</option>}
-                                {columns.map(name => <option key={name} value={name}>{name}</option>)}
-                            </select>
-                        </label>
+                                ×
+                            </button>
+                        </div>
                     );
                 })}
             </div>
+            <button type="button" onClick={addExtra} className="text-xs text-primary-700 hover:underline">
+                Agregar columna
+            </button>
         </div>
+    );
+};
+
+const DataSelect: React.FC<{
+    value: string;
+    columns: string[];
+    candidateKeys: Set<string>;
+    emptyLabel?: string;
+    onChange: (name: string) => void;
+}> = ({ value, columns, candidateKeys, emptyLabel = 'No mostrar', onChange }) => {
+    const known = columns.some(name => name === value);
+    const people = columns.filter(name => candidateKeys.has(normalizeColumnNameKey(name)));
+    const process = columns.filter(name => !candidateKeys.has(normalizeColumnNameKey(name)));
+    return (
+        <select
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            className="w-full border border-gray-300 rounded-lg px-2 py-1 text-xs bg-white"
+        >
+            <option value="">{emptyLabel}</option>
+            {value && !known && <option value={value}>{value}</option>}
+            {people.length > 0 && (
+                <optgroup label="Datos del postulante">
+                    {people.map(name => <option key={name} value={name}>{name}</option>)}
+                </optgroup>
+            )}
+            {process.length > 0 && (
+                <optgroup label="Columnas del proceso">
+                    {process.map(name => <option key={name} value={name}>{name}</option>)}
+                </optgroup>
+            )}
+        </select>
     );
 };
 
@@ -563,7 +690,7 @@ const ShortlistFormModal: React.FC<{
     const [showAssessments, setShowAssessments] = useState(existing?.showAssessments ?? true);
     const [showProfile, setShowProfile] = useState(existing?.showProfile ?? true);
     const [clientFields, setClientFields] = useState<ShortlistClientField[]>(() => editorFieldsFromSaved(existing?.clientFields));
-    const [processColumns, setProcessColumns] = useState<string[]>([]);
+    const [processColumns, setProcessColumns] = useState<string[]>(() => SHORTLIST_CANDIDATE_COLUMNS.map(column => column.label));
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
 
@@ -571,8 +698,7 @@ const ShortlistFormModal: React.FC<{
         clientsApi.getAll().then(setClients).catch(err => {
             setError(err instanceof Error ? err.message : 'No se pudieron cargar los clientes.');
         });
-        if (!existing?.id) return;
-        shortlistsApi.listClientColumns(existing.id).then(setProcessColumns).catch(() => undefined);
+        shortlistsApi.listClientColumns(existing?.id).then(setProcessColumns).catch(() => undefined);
     }, [existing?.id]);
 
     const save = async () => {
@@ -581,6 +707,7 @@ const ShortlistFormModal: React.FC<{
         try {
             if (!isValidAccessDni(dni)) throw new Error('El DNI de acceso debe tener al menos 8 dígitos.');
             const client = clients.find(item => item.id === clientId);
+            const publishedFields = publishableClientFields(clientFields);
             const payload = {
                 title,
                 clientId: clientId || undefined,
@@ -589,7 +716,7 @@ const ShortlistFormModal: React.FC<{
                 showDocuments,
                 showAssessments,
                 showProfile,
-                clientFields,
+                clientFields: publishedFields,
             };
             const saved = existing
                 ? await shortlistsApi.update(existing.id, payload)
@@ -601,6 +728,27 @@ const ShortlistFormModal: React.FC<{
                         actorUserId: toUuidOrNull(state.currentUser?.id) || undefined,
                     },
                 });
+            if (existing?.tableLayout && showProfile) {
+                const data = [...existing.tableLayout.data];
+                const columns = existing.tableLayout.columns ? [...existing.tableLayout.columns] : undefined;
+                const seen = new Set(data.map(name => normalizeColumnNameKey(name)));
+                for (const field of publishedFields) {
+                    for (const name of field.columnNames || []) {
+                        const key = normalizeColumnNameKey(name);
+                        if (!key || seen.has(key)) continue;
+                        seen.add(key);
+                        data.push(name);
+                        columns?.push({ kind: 'data', key: name, label: field.label.trim() || name });
+                    }
+                }
+                if (data.length !== existing.tableLayout.data.length) {
+                    await shortlistsApi.updateTableLayout(existing.id, {
+                        fixed: existing.tableLayout.fixed,
+                        data,
+                        columns,
+                    });
+                }
+            }
             await onSaved(saved);
         } catch (err) {
             setError(err instanceof ShortlistSchemaError || err instanceof Error ? err.message : 'No se pudo guardar la sala.');
@@ -610,7 +758,7 @@ const ShortlistFormModal: React.FC<{
 
     return (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={event => event.stopPropagation()}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto" onClick={event => event.stopPropagation()}>
                 <header className="px-5 py-4 border-b">
                     <h2 className="text-lg font-semibold text-gray-900">{existing ? 'Editar sala' : 'Nueva sala'}</h2>
                     <p className="text-sm text-gray-500 mt-1">
@@ -663,7 +811,7 @@ const ShortlistFormModal: React.FC<{
                                 onChange={setClientFields}
                             />
                         )}
-                        <p className="text-xs text-gray-500">La conclusión redactada del informe no se muestra. Cada dato usa la columna elegida. Sin columna, ese dato no aparece.</p>
+                        <p className="text-xs text-gray-500">La conclusión redactada del informe no se muestra. Puede cambiar el encabezado: si elige DNI, el cliente puede verlo como DNI o con el título que escriba. Sin dato elegido, esa fila no aparece.</p>
                     </div>
                     {error && <p className="text-sm text-red-700">{error}</p>}
                 </div>

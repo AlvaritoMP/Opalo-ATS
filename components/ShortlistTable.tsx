@@ -4,14 +4,15 @@ import { shortlistsApi } from '../lib/api/shortlists';
 import { downloadShortlistGrid } from '../lib/shortlistExport';
 import { normalizeColumnNameKey } from '../lib/bulkTableColumns';
 import {
-    activeShortlistTableLayout,
+    fixedColumnLabel,
     fixedColumnsOffered,
     shortlistTableCell,
     shortlistTableMatrix,
     shortlistTableTsv,
+    visibleShortlistTableColumns,
     type ShortlistTableColumn,
 } from '../lib/shortlistTable';
-import type { Shortlist, ShortlistMember, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
+import type { Shortlist, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableLayout } from '../types';
 
 type ViewMode = 'board' | 'table';
 
@@ -173,7 +174,7 @@ const ShortlistTable: React.FC<{
             </div>
             <p className="text-sm text-gray-600">
                 {canChooseColumns
-                    ? 'Elija qué datos de los candidatos se publican. Quien abra la sala, incluido el cliente, ve estas columnas. El cliente no puede cambiarlas: solo lee, copia o descarga el Excel.'
+                    ? 'En Columnas puede cambiar el encabezado, el orden y qué datos se publican. Quien abra la sala, incluido el cliente, ve esta tabla. El cliente no puede cambiarla: solo lee, copia o descarga el Excel.'
                     : 'Vista de solo lectura. Puede seleccionar celdas para copiarlas, copiar la tabla completa o descargar el Excel.'}
             </p>
             {notice && <p className="text-sm text-gray-700">{notice}</p>}
@@ -188,13 +189,14 @@ const ShortlistTable: React.FC<{
                 <table className="min-w-full text-sm border-collapse">
                     <thead className="sticky top-0 z-10 bg-gray-50">
                         <tr>
-                            {columns.map(column => {
+                            {columns.map((column, index) => {
                                 const mark = sort?.id === column.id ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : '';
+                                const pinName = column.id === 'name' && index === 0;
                                 return (
                                     <th
                                         key={column.id}
                                         scope="col"
-                                        className={`px-3 py-2 text-left font-medium text-gray-700 border-b border-gray-200 whitespace-nowrap ${column.id === 'name' ? 'sticky left-0 z-20 bg-gray-50' : ''}`}
+                                        className={`px-3 py-2 text-left font-medium text-gray-700 border-b border-gray-200 whitespace-nowrap ${pinName ? 'sticky left-0 z-20 bg-gray-50' : ''}`}
                                     >
                                         <button type="button" onClick={() => toggleSort(column)} className="hover:text-gray-900">
                                             {column.label}{mark}
@@ -218,7 +220,7 @@ const ShortlistTable: React.FC<{
                             <tr key={row.member.id} className={stripe}>
                                 {row.cells.map((value, index) => {
                                     const column = columns[index];
-                                    const nameCell = column.id === 'name';
+                                    const nameCell = column.id === 'name' && index === 0;
                                     return (
                                         <td
                                             key={column.id}
@@ -238,14 +240,28 @@ const ShortlistTable: React.FC<{
     );
 };
 
+interface DraftColumn {
+    id: string;
+    kind: 'fixed' | 'data';
+    key: string;
+    label: string;
+}
+
+function draftId(): string {
+    return `col-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 const ColumnPicker: React.FC<{
     shortlist: Shortlist;
     onClose: () => void;
     onSave: (layout: ShortlistTableLayout) => Promise<void>;
 }> = ({ shortlist, onClose, onSave }) => {
-    const current = activeShortlistTableLayout(shortlist);
-    const [fixed, setFixed] = useState<ShortlistTableFixedId[]>(current.fixed);
-    const [data, setData] = useState<string[]>(current.data);
+    const [draft, setDraft] = useState<DraftColumn[]>(() => visibleShortlistTableColumns(shortlist).map(column => ({
+        id: draftId(),
+        kind: column.kind,
+        key: column.kind === 'data' ? (column.source || column.label) : column.id,
+        label: column.label,
+    })));
     const [catalog, setCatalog] = useState<string[]>([]);
     const [filter, setFilter] = useState('');
     const [loading, setLoading] = useState(true);
@@ -265,29 +281,38 @@ const ColumnPicker: React.FC<{
         return () => { cancelled = true; };
     }, [shortlist.id]);
 
-    const dataOptions = useMemo(() => {
+    const usedData = useMemo(() => new Set(draft.flatMap(column => (
+        column.kind === 'data' ? [normalizeColumnNameKey(column.key)] : []
+    ))), [draft]);
+    const usedFixed = useMemo(() => new Set(draft.flatMap(column => (
+        column.kind === 'fixed' ? [column.key] : []
+    ))), [draft]);
+
+    const available = useMemo(() => {
+        const items: { kind: 'fixed' | 'data'; key: string; label: string }[] = [];
+        for (const column of offered) {
+            if (usedFixed.has(column.id)) continue;
+            items.push({ kind: 'fixed', key: column.id, label: column.label });
+        }
         const seen = new Set<string>();
-        const names: string[] = [];
-        for (const name of [...data, ...catalog]) {
+        for (const name of catalog) {
             const key = normalizeColumnNameKey(name);
-            if (!key || seen.has(key)) continue;
+            if (!key || seen.has(key) || usedData.has(key)) continue;
             seen.add(key);
-            names.push(name);
+            items.push({ kind: 'data', key: name, label: name });
         }
         const needle = fold(filter.trim());
-        return needle ? names.filter(name => fold(name).includes(needle)) : names;
-    }, [data, catalog, filter]);
+        return needle ? items.filter(item => fold(item.label).includes(needle)) : items;
+    }, [offered, catalog, usedData, usedFixed, filter]);
 
-    const toggleFixed = (id: ShortlistTableFixedId) => {
-        if (id === 'name') return;
-        setFixed(currentFixed => currentFixed.includes(id) ? currentFixed.filter(item => item !== id) : [...currentFixed, id]);
-    };
-
-    const toggleData = (name: string) => {
-        const key = normalizeColumnNameKey(name);
-        setData(currentData => {
-            const exists = currentData.some(item => normalizeColumnNameKey(item) === key);
-            return exists ? currentData.filter(item => normalizeColumnNameKey(item) !== key) : [...currentData, name];
+    const move = (index: number, direction: -1 | 1) => {
+        setDraft(current => {
+            const next = index + direction;
+            if (next < 0 || next >= current.length) return current;
+            const copy = [...current];
+            const [item] = copy.splice(index, 1);
+            copy.splice(next, 0, item);
+            return copy;
         });
     };
 
@@ -295,8 +320,19 @@ const ColumnPicker: React.FC<{
         setSaving(true);
         setError('');
         try {
-            const nextFixed = fixed.includes('name') ? fixed : (['name', ...fixed] as ShortlistTableFixedId[]);
-            await onSave({ fixed: nextFixed, data });
+            const columns: ShortlistTableColumnSpec[] = draft.map(column => ({
+                kind: column.kind,
+                key: column.key,
+                label: column.label.trim() || undefined,
+            }));
+            if (!columns.some(column => column.kind === 'fixed' && column.key === 'name')) {
+                columns.unshift({ kind: 'fixed', key: 'name' });
+            }
+            await onSave({
+                fixed: columns.flatMap(column => column.kind === 'fixed' ? [column.key as ShortlistTableLayout['fixed'][number]] : []),
+                data: columns.flatMap(column => column.kind === 'data' ? [column.key] : []),
+                columns,
+            });
             onClose();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'No se pudieron guardar las columnas.');
@@ -309,51 +345,95 @@ const ColumnPicker: React.FC<{
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <p className="text-sm font-medium text-gray-900">Columnas de la tabla</p>
-                    <p className="text-xs text-gray-500 mt-0.5">Al guardar, esta selección queda para todo el equipo y para el cliente.</p>
+                    <p className="text-xs text-gray-500 mt-0.5">El encabezado es el título de la columna. Subir y bajar cambian el orden. Quitar la elimina de la tabla.</p>
                 </div>
                 <button type="button" onClick={onClose} className="text-sm text-gray-500">Cerrar</button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <fieldset className="space-y-1">
-                    <legend className="text-xs font-medium text-gray-500 mb-1">De la sala</legend>
-                    {offered.map(column => (
-                        <label key={column.id} className="flex items-center gap-2 text-sm text-gray-800">
+            <div className="space-y-2">
+                <div className="hidden sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] gap-2 text-[11px] text-gray-500">
+                    <span>Encabezado</span>
+                    <span>Dato</span>
+                    <span />
+                </div>
+                {draft.map((column, index) => {
+                    const locked = column.kind === 'fixed' && column.key === 'name';
+                    const origin = column.kind === 'fixed' ? fixedColumnLabel(column.key) : column.key;
+                    const dataChoices = column.kind === 'data'
+                        ? catalog.filter(name => {
+                            const key = normalizeColumnNameKey(name);
+                            return key && (key === normalizeColumnNameKey(column.key) || !usedData.has(key));
+                        })
+                        : [];
+                    const knownSource = dataChoices.some(name => normalizeColumnNameKey(name) === normalizeColumnNameKey(column.key));
+                    return (
+                        <div key={column.id} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto] gap-2 items-center">
                             <input
-                                type="checkbox"
-                                checked={column.id === 'name' || fixed.includes(column.id)}
-                                disabled={column.id === 'name'}
-                                onChange={() => toggleFixed(column.id)}
+                                value={column.label}
+                                onChange={event => setDraft(current => current.map((item, itemIndex) => (
+                                    itemIndex === index ? { ...item, label: event.target.value } : item
+                                )))}
+                                onBlur={event => {
+                                    if (event.target.value.trim()) return;
+                                    setDraft(current => current.map((item, itemIndex) => (
+                                        itemIndex === index ? { ...item, label: origin } : item
+                                    )));
+                                }}
+                                aria-label={`Encabezado de ${origin}`}
+                                placeholder={origin}
+                                className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
                             />
-                            {column.label}
-                        </label>
+                            {column.kind === 'data' ? (
+                                <select
+                                    value={column.key}
+                                    onChange={event => {
+                                        const name = event.target.value;
+                                        if (!name) return;
+                                        setDraft(current => current.map((item, itemIndex) => {
+                                            if (itemIndex !== index) return item;
+                                            const follows = !item.label.trim() || item.label.trim() === item.key;
+                                            return { ...item, key: name, label: follows ? name : item.label };
+                                        }));
+                                    }}
+                                    aria-label={`Dato de ${column.label || origin}`}
+                                    className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                                >
+                                    {!knownSource && <option value={column.key}>{column.key}</option>}
+                                    {dataChoices.map(name => <option key={normalizeColumnNameKey(name)} value={name}>{name}</option>)}
+                                </select>
+                            ) : (
+                                <span className="text-sm text-gray-500 truncate">{origin}</span>
+                            )}
+                            <div className="flex gap-1">
+                                <button type="button" disabled={index === 0} onClick={() => move(index, -1)} className="px-2 py-1 text-xs rounded-lg border border-gray-300 disabled:opacity-40">Subir</button>
+                                <button type="button" disabled={index === draft.length - 1} onClick={() => move(index, 1)} className="px-2 py-1 text-xs rounded-lg border border-gray-300 disabled:opacity-40">Bajar</button>
+                                <button type="button" disabled={locked} onClick={() => setDraft(current => current.filter((_, itemIndex) => itemIndex !== index))} className="px-2 py-1 text-xs rounded-lg border border-gray-300 text-red-700 disabled:opacity-40">Quitar</button>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+            <div className="space-y-2 border-t border-gray-100 pt-3">
+                <p className="text-xs font-medium text-gray-500">Agregar columna</p>
+                <input
+                    value={filter}
+                    onChange={event => setFilter(event.target.value)}
+                    placeholder="Buscar dato o columna de la sala"
+                    className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                />
+                <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5">
+                    {loading && <p className="text-xs text-gray-500">Cargando columnas…</p>}
+                    {!loading && available.length === 0 && <p className="text-xs text-gray-500">No hay más columnas para agregar.</p>}
+                    {available.map(item => (
+                        <button
+                            key={`${item.kind}:${item.kind === 'data' ? normalizeColumnNameKey(item.key) : item.key}`}
+                            type="button"
+                            onClick={() => setDraft(current => [...current, { id: draftId(), kind: item.kind, key: item.key, label: item.label }])}
+                            className="px-2 py-1 text-xs rounded-lg border border-gray-300 bg-gray-50 hover:bg-white"
+                        >
+                            {item.kind === 'fixed' ? `Sala: ${item.label}` : item.label}
+                        </button>
                     ))}
-                </fieldset>
-                <fieldset className="space-y-2 min-w-0">
-                    <legend className="text-xs font-medium text-gray-500">Datos del candidato</legend>
-                    <input
-                        value={filter}
-                        onChange={event => setFilter(event.target.value)}
-                        placeholder="Buscar columna"
-                        className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                    />
-                    <div className="flex gap-2 text-xs">
-                        <button type="button" className="text-primary-700 hover:underline disabled:opacity-40" disabled={loading || catalog.length === 0} onClick={() => setData(catalog)}>Todas</button>
-                        <button type="button" className="text-primary-700 hover:underline" onClick={() => setData([])}>Ninguna</button>
-                    </div>
-                    <div className="max-h-64 overflow-y-auto space-y-1">
-                        {loading && <p className="text-xs text-gray-500">Cargando columnas…</p>}
-                        {!loading && dataOptions.length === 0 && <p className="text-xs text-gray-500">No hay columnas para mostrar.</p>}
-                        {dataOptions.map(name => {
-                            const checked = data.some(item => normalizeColumnNameKey(item) === normalizeColumnNameKey(name));
-                            return (
-                                <label key={normalizeColumnNameKey(name)} className="flex items-center gap-2 text-sm text-gray-800">
-                                    <input type="checkbox" checked={checked} onChange={() => toggleData(name)} />
-                                    <span className="truncate">{name}</span>
-                                </label>
-                            );
-                        })}
-                    </div>
-                </fieldset>
+                </div>
             </div>
             {error && <p className="text-sm text-red-700">{error}</p>}
             <div className="flex justify-end gap-2">

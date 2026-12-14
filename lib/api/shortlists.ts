@@ -17,6 +17,7 @@ import {
     defaultShortlistClientFields,
     parseShortlistClientFields,
     resolveShortlistProfile,
+    SHORTLIST_CANDIDATE_COLUMNS,
     type ShortlistProcessContext,
 } from '../shortlistClientFields';
 import { dataColumnNamesForShortlist, parseShortlistTableLayout } from '../shortlistTable';
@@ -49,14 +50,6 @@ const SHORTLIST_MEMBER_COLUMNS =
 const SHORTLIST_EVENT_COLUMNS =
     'id, shortlist_id, member_id, candidate_id, event_type, body, payload, actor_type, actor_name, created_at';
 
-const SHORTLIST_BASE_COLUMNS = [
-    { id: 'phone', label: 'Teléfono' },
-    { id: 'email', label: 'Email' },
-    { id: 'province', label: 'Provincia' },
-    { id: 'district', label: 'Distrito' },
-    { id: 'source', label: 'Fuente' },
-];
-
 const TEST_LABELS: Record<string, string> = {
     barsit: 'BARSIT',
     inteligencia: 'Inteligencia',
@@ -67,10 +60,10 @@ const TEST_LABELS: Record<string, string> = {
 };
 
 const CANDIDATE_SELECTS = [
-    'id, process_id, name, nombres, apellido_paterno, apellido_materno, email, phone, age, province, district, description, salary_expectation, linkedin_url, avatar_url, assessment_results, psycholaboral_evaluation, complementary_data, bulk_column_values',
-    'id, name, nombres, apellido_paterno, apellido_materno, email, phone, age, province, district, description, salary_expectation, linkedin_url, avatar_url, bulk_column_values',
-    'id, name, email, phone, age, province, district, description, salary_expectation, linkedin_url, avatar_url, assessment_results, psycholaboral_evaluation, complementary_data, bulk_column_values',
-    'id, name, email, phone, age, province, district, description, salary_expectation, linkedin_url, avatar_url',
+    'id, process_id, name, nombres, apellido_paterno, apellido_materno, email, phone, age, dni, source, address, province, district, description, salary_expectation, linkedin_url, avatar_url, assessment_results, psycholaboral_evaluation, complementary_data, bulk_column_values',
+    'id, name, nombres, apellido_paterno, apellido_materno, email, phone, age, dni, source, address, province, district, description, salary_expectation, linkedin_url, avatar_url, bulk_column_values',
+    'id, name, email, phone, age, dni, source, address, province, district, description, salary_expectation, linkedin_url, avatar_url, assessment_results, psycholaboral_evaluation, complementary_data, bulk_column_values',
+    'id, name, email, phone, age, dni, province, district, description, salary_expectation, linkedin_url, avatar_url',
 ];
 
 export class ShortlistSchemaError extends Error {
@@ -721,13 +714,22 @@ export const shortlistsApi = {
     },
 
     async listClientColumns(shortlistId?: string): Promise<string[]> {
-        if (!shortlistId) return [];
+        const names = new Map<string, string>();
+        const add = (name: string) => {
+            const clean = name.trim();
+            const key = normalizeColumnNameKey(clean);
+            if (!key || names.has(key)) return;
+            names.set(key, clean);
+        };
+        for (const column of SHORTLIST_CANDIDATE_COLUMNS) add(column.label);
+        const sorted = () => [...names.values()].sort((a, b) => a.localeCompare(b, 'es'));
+        if (!shortlistId) return sorted();
         const { data: members, error: membersError } = await supabase
             .from('shortlist_members')
             .select('candidate_id, source_process_id')
             .eq('shortlist_id', shortlistId)
             .eq('app_name', APP_NAME);
-        if (membersError || !members?.length) return [];
+        if (membersError || !members?.length) return sorted();
         const candidateIds = members.map(row => textOf(row.candidate_id)).filter(Boolean);
         const processIds = new Set(members.map(row => textOf(row.source_process_id)).filter(Boolean));
         if (candidateIds.length > 0) {
@@ -741,20 +743,13 @@ export const shortlistsApi = {
                 if (processId) processIds.add(processId);
             }
         }
-        if (processIds.size === 0) return [];
+        if (processIds.size === 0) return sorted();
         const { data, error } = await supabase
             .from('processes')
             .select('bulk_config')
             .in('id', [...processIds])
             .eq('app_name', APP_NAME);
-        if (error || !data) return [];
-        const names = new Map<string, string>();
-        const add = (name: string) => {
-            const clean = name.trim();
-            const key = normalizeColumnNameKey(clean);
-            if (!key || names.has(key)) return;
-            names.set(key, clean);
-        };
+        if (error || !data) return sorted();
         for (const row of data) {
             const config = asObject(typeof row.bulk_config === 'string' ? safeJson(row.bulk_config) : row.bulk_config);
             const hidden = new Set(
@@ -768,9 +763,8 @@ export const shortlistsApi = {
                 if (!name || hidden.has(id) || hidden.has(`custom_${id}`)) continue;
                 add(name);
             }
-            for (const base of SHORTLIST_BASE_COLUMNS) add(base.label);
         }
-        return [...names.values()].sort((a, b) => a.localeCompare(b, 'es'));
+        return sorted();
     },
 
     async getRoom(id: string): Promise<{ shortlist: Shortlist; members: ShortlistMember[]; events: ShortlistEvent[] }> {

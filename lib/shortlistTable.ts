@@ -1,4 +1,4 @@
-import type { Shortlist, ShortlistMember, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
+import type { Shortlist, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
 import { normalizeColumnNameKey } from './bulkTableColumns';
 import { SHORTLIST_MARKS } from './shortlistPeople';
 import { clientVisibleDocuments, shortlistColumnLabel } from './shortlists';
@@ -22,6 +22,8 @@ export interface ShortlistTableColumn {
     id: string;
     label: string;
     kind: 'fixed' | 'data';
+    /** Nombre del dato de origen, cuando el encabezado visible es otro. */
+    source?: string;
 }
 
 export function defaultShortlistTableLayout(shortlist: Shortlist): ShortlistTableLayout {
@@ -41,17 +43,23 @@ export function defaultShortlistTableLayout(shortlist: Shortlist): ShortlistTabl
 export function parseShortlistTableLayout(raw: unknown): ShortlistTableLayout | undefined {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const row = raw as Record<string, unknown>;
-    if (!Array.isArray(row.fixed) && !Array.isArray(row.data)) return undefined;
-    const fixed = (Array.isArray(row.fixed) ? row.fixed : [])
-        .filter((item): item is ShortlistTableFixedId => typeof item === 'string' && FIXED_IDS.has(item));
+    const columns = parseColumnSpecs(row.columns);
+    if (!Array.isArray(row.fixed) && !Array.isArray(row.data) && !columns) return undefined;
+    const fixed = columns
+        ? columns.flatMap(column => column.kind === 'fixed' && isFixedId(column.key) ? [column.key] : [])
+        : (Array.isArray(row.fixed) ? row.fixed : [])
+            .filter((item): item is ShortlistTableFixedId => typeof item === 'string' && FIXED_IDS.has(item));
     const data: string[] = [];
     const seen = new Set<string>();
-    for (const item of Array.isArray(row.data) ? row.data : []) {
+    const dataNames = columns
+        ? columns.flatMap(column => column.kind === 'data' ? [column.key] : [])
+        : (Array.isArray(row.data) ? row.data : []);
+    for (const item of dataNames) {
         if (typeof item !== 'string') continue;
         addDataName(data, seen, item);
     }
     if (!fixed.includes('name')) fixed.unshift('name');
-    return { fixed, data };
+    return { fixed, data, columns };
 }
 
 export function activeShortlistTableLayout(shortlist: Shortlist): ShortlistTableLayout {
@@ -59,24 +67,51 @@ export function activeShortlistTableLayout(shortlist: Shortlist): ShortlistTable
 }
 
 export function dataColumnNamesForShortlist(shortlist: Shortlist): string[] {
-    return activeShortlistTableLayout(shortlist).data;
+    const layout = activeShortlistTableLayout(shortlist);
+    if (layout.columns?.length) {
+        return layout.columns.flatMap(column => column.kind === 'data' ? [column.key] : []);
+    }
+    return layout.data;
+}
+
+export function fixedColumnLabel(id: string): string {
+    return SHORTLIST_TABLE_FIXED.find(column => column.id === id)?.label || id;
 }
 
 export function visibleShortlistTableColumns(shortlist: Shortlist): ShortlistTableColumn[] {
     const layout = activeShortlistTableLayout(shortlist);
-    const fixed = layout.fixed.filter(id => columnAllowed(shortlist, id));
-    if (!fixed.includes('name')) fixed.unshift('name');
-    const columns: ShortlistTableColumn[] = fixed.map(id => ({
-        id,
-        label: SHORTLIST_TABLE_FIXED.find(column => column.id === id)?.label || id,
-        kind: 'fixed',
-    }));
+    const specs: ShortlistTableColumnSpec[] = layout.columns?.length
+        ? layout.columns
+        : [
+            ...layout.fixed.map(id => ({ kind: 'fixed' as const, key: id })),
+            ...layout.data.map(name => ({ kind: 'data' as const, key: name })),
+        ];
+    const columns: ShortlistTableColumn[] = [];
     const seen = new Set<string>();
-    for (const name of layout.data) {
-        const key = normalizeColumnNameKey(name);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        columns.push({ id: `data:${key}`, label: name, kind: 'data' });
+    for (const spec of specs) {
+        if (spec.kind === 'fixed') {
+            if (!isFixedId(spec.key) || !columnAllowed(shortlist, spec.key)) continue;
+            if (seen.has(`fixed:${spec.key}`)) continue;
+            seen.add(`fixed:${spec.key}`);
+            columns.push({
+                id: spec.key,
+                label: spec.label?.trim() || fixedColumnLabel(spec.key),
+                kind: 'fixed',
+            });
+            continue;
+        }
+        const key = normalizeColumnNameKey(spec.key);
+        if (!key || seen.has(`data:${key}`)) continue;
+        seen.add(`data:${key}`);
+        columns.push({
+            id: `data:${key}`,
+            label: spec.label?.trim() || dataColumnHeader(shortlist, spec.key),
+            source: spec.key,
+            kind: 'data',
+        });
+    }
+    if (!columns.some(column => column.id === 'name')) {
+        columns.unshift({ id: 'name', label: fixedColumnLabel('name'), kind: 'fixed' });
     }
     return columns;
 }
@@ -87,7 +122,7 @@ export function fixedColumnsOffered(shortlist: Shortlist): { id: ShortlistTableF
 
 export function shortlistTableCell(member: ShortlistMember, column: ShortlistTableColumn): string {
     if (column.kind === 'data') {
-        const wanted = normalizeColumnNameKey(column.label);
+        const wanted = normalizeColumnNameKey(column.source || column.label);
         const match = (member.candidate?.tableFields || []).find(field => (
             field.id === `column:${wanted}` || normalizeColumnNameKey(field.label) === wanted
         ));
@@ -125,6 +160,48 @@ export function shortlistTableMatrix(shortlist: Shortlist, members: ShortlistMem
 export function shortlistTableTsv(headers: string[], rows: string[][]): string {
     const lines = [headers, ...rows].map(row => row.map(tsvCell).join('\t'));
     return lines.join('\n');
+}
+
+function parseColumnSpecs(raw: unknown): ShortlistTableColumnSpec[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const specs: ShortlistTableColumnSpec[] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue;
+        const row = item as Record<string, unknown>;
+        const kind = row.kind === 'fixed' || row.kind === 'data' ? row.kind : null;
+        const key = typeof row.key === 'string' ? row.key.trim() : '';
+        if (!kind || !key) continue;
+        if (kind === 'fixed' && !isFixedId(key)) continue;
+        if (kind === 'data' && !normalizeColumnNameKey(key)) continue;
+        const id = kind === 'fixed' ? `fixed:${key}` : `data:${normalizeColumnNameKey(key)}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const label = typeof row.label === 'string' ? row.label.trim() : '';
+        specs.push({ kind, key, label: label || undefined });
+    }
+    if (specs.length === 0) return undefined;
+    if (!specs.some(column => column.kind === 'fixed' && column.key === 'name')) {
+        specs.unshift({ kind: 'fixed', key: 'name' });
+    }
+    return specs;
+}
+
+function isFixedId(value: string): value is ShortlistTableFixedId {
+    return FIXED_IDS.has(value);
+}
+
+function dataColumnHeader(shortlist: Shortlist, name: string): string {
+    const key = normalizeColumnNameKey(name);
+    for (const field of shortlist.clientFields || []) {
+        const names = field.columnNames?.length
+            ? field.columnNames
+            : (field.columnName ? [field.columnName] : []);
+        if (!names.some(item => normalizeColumnNameKey(item) === key)) continue;
+        const label = field.label.trim();
+        if (label) return label;
+    }
+    return name;
 }
 
 function columnAllowed(shortlist: Shortlist, id: ShortlistTableFixedId): boolean {

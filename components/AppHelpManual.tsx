@@ -921,7 +921,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                     'Ver como cliente abre esa misma sala dentro del ATS. Se pueden abrir fichas, documentos y clasificaciones. Los movimientos, comentarios y rechazos no se guardan.',
                     'Abra la ficha de un candidato, en un proceso o en un proceso masivo, y use Presentar en shortlist. Puede venir de cualquier etapa. Presentar no cambia su etapa ni su historial en el proceso.',
                     'El cliente abre el enlace, escribe el DNI de acceso, comenta, clasifica con los íconos, avanza de paso o rechaza con sustento. En Agenda marca su disponibilidad una vez, para toda la sala.',
-                    'Dentro de la sala, Tabla muestra a los candidatos en filas. Columnas elige qué datos del proceso se publican. Esa elección la ven el equipo y el cliente. El cliente solo lee, copia o descarga el Excel: no cambia columnas ni datos. Descargar, en el encabezado, guarda la tabla de los datos ya habilitados en la ficha.',
+                    'Dentro de la sala, Tabla muestra a los candidatos en filas. Columnas cambia el encabezado, el dato, el orden y quita columnas. Esa tabla la ven el equipo y el cliente. El cliente solo lee, copia o descarga el Excel. Descargar, en el encabezado, guarda la tabla de los datos ya habilitados en la ficha.',
                     'Cerrar sala apaga el enlace. El historial queda para que el equipo actualice el proceso cuando lo decida. Editar conserva el enlace. Eliminar borra la sala y su historial. Reabrir vuelve a habilitar el mismo enlace.',
                 ]} />
                 <H3>Campos de Nueva sala</H3>
@@ -934,7 +934,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                         ['DNI de acceso', 'Al menos 8 dígitos, el documento de quien revisa.', 'Es la clave del enlace. No es un usuario del ATS. Si lo cambia al editar, el DNI anterior deja de servir y el enlace sigue siendo el mismo.'],
                         ['Documentos', 'Casilla.', 'Habilita documentos en la sala. En el detalle de cada persona, el equipo marca cuáles ve el cliente. La conclusión redactada del informe no se muestra.'],
                         ['Resultados de pruebas', 'Casilla.', 'El cliente ve los resultados de la batería.'],
-                        ['Datos del candidato', 'Casilla, y debajo una fila por dato con la columna del proceso.', 'Sin columna elegida, ese dato no aparece. Cada dato muestra el valor de la columna que usted señaló.'],
+                        ['Datos del candidato', 'Casilla. En cada fila, el encabezado que verá el cliente y el dato del postulante o de una columna del proceso.', 'Puede cambiar el título y elegir DNI u otro dato de la ficha. Sin dato elegido, esa fila no aparece. Agregar columna suma otro encabezado.'],
                     ]}
                 />
                 <H3>Cómo lo hace</H3>

@@ -52,7 +52,24 @@ export const SHORTLIST_FIELD_OPTIONS: ShortlistFieldOption[] = [
     { id: 'psychCompetencies', label: 'Competencias', kind: 'psychCompetencies', group: 'Informe' },
 ];
 
-const WIDE_KINDS = new Set<ShortlistFieldKind>(['description', 'experience', 'education', 'psychPersonality', 'psychCompetencies', 'column']);
+const WIDE_KINDS = new Set<ShortlistFieldKind>(['description', 'experience', 'education', 'psychPersonality', 'psychCompetencies']);
+
+/** Datos de la ficha del postulante. Existen en todos los procesos, aunque no sean columnas propias. */
+export const SHORTLIST_CANDIDATE_COLUMNS: { label: string; rowField: string }[] = [
+    { label: 'Nombres', rowField: 'nombres' },
+    { label: 'Apellido Paterno', rowField: 'apellido_paterno' },
+    { label: 'Apellido Materno', rowField: 'apellido_materno' },
+    { label: 'DNI', rowField: 'dni' },
+    { label: 'Edad', rowField: 'age' },
+    { label: 'Teléfono', rowField: 'phone' },
+    { label: 'Email', rowField: 'email' },
+    { label: 'LinkedIn', rowField: 'linkedin_url' },
+    { label: 'Dirección', rowField: 'address' },
+    { label: 'Provincia', rowField: 'province' },
+    { label: 'Distrito', rowField: 'district' },
+    { label: 'Fuente', rowField: 'source' },
+    { label: 'Expectativa salarial', rowField: 'salary_expectation' },
+];
 
 export function defaultShortlistClientFields(): ShortlistClientField[] {
     return [];
@@ -94,6 +111,22 @@ export function optionToField(option: ShortlistFieldOption): ShortlistClientFiel
         kind: option.kind,
         fichaKey: option.fichaKey,
     };
+}
+
+/** Quita filas sin dato elegido y conserva el encabezado escrito por el equipo. */
+export function publishableClientFields(fields: ShortlistClientField[]): ShortlistClientField[] {
+    const published: ShortlistClientField[] = [];
+    for (const field of fields) {
+        const source = (field.columnNames?.[0] || field.columnName || '').trim();
+        if (!source) continue;
+        const label = field.label.trim() || source;
+        if (field.kind === 'column') {
+            published.push({ ...field, label, columnName: source, columnNames: [source] });
+            continue;
+        }
+        published.push({ ...field, label, columnNames: [source] });
+    }
+    return published;
 }
 
 export function columnField(name: string): ShortlistClientField {
@@ -251,6 +284,10 @@ function columnText(
         const direct = presentText(cellText(row[baseField]), name);
         if (direct) return direct;
     }
+    if (wanted === 'dni') {
+        const fromFicha = presentText(fichaText(row, 'nroDocumento'), name);
+        if (fromFicha) return fromFicha;
+    }
     return '';
 }
 
@@ -260,14 +297,9 @@ function presentText(value: string, field?: string): string {
     return normalizeImportTextCase(raw, field ? { field } : {});
 }
 
-const BASE_ROW_FIELDS: Record<string, string> = {
-    telefono: 'phone',
-    email: 'email',
-    provincia: 'province',
-    distrito: 'district',
-    fuente: 'source',
-    edad: 'age',
-};
+const BASE_ROW_FIELDS: Record<string, string> = Object.fromEntries(
+    SHORTLIST_CANDIDATE_COLUMNS.map(column => [normalizeColumnNameKey(column.label), column.rowField]),
+);
 
 function fichaText(row: Record<string, unknown>, key: string): string {
     const data = objectOf(row.complementary_data);
