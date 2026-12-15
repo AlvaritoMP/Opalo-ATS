@@ -1,5 +1,5 @@
 import type { PsycholaboralInventory, ShortlistClientField, ShortlistFieldKind, ShortlistProfileField } from '../types';
-import { normalizeColumnNameKey, resolveColumnValueFromRow } from './bulkTableColumns';
+import { isPlaceholderImportEmail, normalizeColumnNameKey, resolveColumnValueFromRow } from './bulkTableColumns';
 import { normalizeImportTextCase } from './importTextCase';
 import type { CustomColumn } from '../types';
 import { createDefaultPsycholaboralInventory } from './psycholaboralDefaults';
@@ -293,8 +293,13 @@ function columnText(
 
 function presentText(value: string, field?: string): string {
     const raw = value.trim();
-    if (!raw) return '';
+    if (!raw || isSyntheticCandidateEmail(raw)) return '';
     return normalizeImportTextCase(raw, field ? { field } : {});
+}
+
+/** El alta sin correo guarda un email interno. En la sala ese dato no existe: se muestra vacío. */
+function isSyntheticCandidateEmail(value: string): boolean {
+    return isPlaceholderImportEmail(value) || /@bulk\.local$/i.test(value);
 }
 
 const BASE_ROW_FIELDS: Record<string, string> = Object.fromEntries(
