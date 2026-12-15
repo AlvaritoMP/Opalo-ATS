@@ -27,6 +27,7 @@ export interface ShortlistBoardProps {
     busy?: boolean;
     onMove: (memberId: string, column: ShortlistColumnKey) => void;
     onReject: (memberId: string, reason: string) => void;
+    onReinstate?: (memberId: string, note: string) => void;
     onComment: (memberId: string, body: string) => void;
     onCommentRoom: (body: string) => void;
     onSetAvailability?: (proposal: InterviewProposal) => void;
@@ -96,6 +97,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     busy,
     onMove,
     onReject,
+    onReinstate,
     onComment,
     onCommentRoom,
     onSetAvailability,
@@ -368,6 +370,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                     onClose={() => setSelectedId(null)}
                     onMove={column => onMove(selected.id, column)}
                     onReject={reason => onReject(selected.id, reason)}
+                    onReinstate={onReinstate ? note => onReinstate(selected.id, note) : undefined}
                     onComment={body => onComment(selected.id, body)}
                     interviews={events.filter(event => event.memberId === selected.id && event.payload?.kind === 'appointment')}
                     onRemove={onRemove ? () => onRemove(selected.id) : undefined}
@@ -415,6 +418,7 @@ const MemberPanel: React.FC<{
     onClose: () => void;
     onMove: (column: ShortlistColumnKey) => void;
     onReject: (reason: string) => void;
+    onReinstate?: (note: string) => void;
     onComment: (body: string) => void;
     interviews: ShortlistEvent[];
     onRemove?: () => void;
@@ -424,10 +428,11 @@ const MemberPanel: React.FC<{
     viewer?: ShortlistActor;
     onToggleMark?: (key: ShortlistMarkKey) => void;
     onSetVisibleDocuments?: (documentIds: string[]) => void;
-}> = ({ member, comments, mode, closed, busy, showProfile, showDocuments, readOnly, onLocked, onClose, onMove, onReject, onComment, interviews, onRemove, onOpenProcess, onOpenDocument, marks, viewer, onToggleMark, onSetVisibleDocuments }) => {
+}> = ({ member, comments, mode, closed, busy, showProfile, showDocuments, readOnly, onLocked, onClose, onMove, onReject, onReinstate, onComment, interviews, onRemove, onOpenProcess, onOpenDocument, marks, viewer, onToggleMark, onSetVisibleDocuments }) => {
     const [comment, setComment] = useState('');
     const [reason, setReason] = useState('');
     const [rejecting, setRejecting] = useState(false);
+    const [reply, setReply] = useState('');
     const [blockedNote, setBlockedNote] = useState('');
     const [configOpen, setConfigOpen] = useState(false);
     const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -690,6 +695,34 @@ const MemberPanel: React.FC<{
                             </div>
                         </form>
                     )}
+                    {!closed && mode === 'staff' && member.status === 'rejected' && onReinstate && (
+                        <form
+                            onSubmit={event => {
+                                event.preventDefault();
+                                if (readOnly) {
+                                    onLocked?.();
+                                    setBlockedNote('No se guardó. Esta vista solo verifica la interfaz.');
+                                    return;
+                                }
+                                onReinstate(reply);
+                                setReply('');
+                            }}
+                            className="space-y-2 border-t pt-3"
+                        >
+                            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Reincorporar</h3>
+                            <p className="text-xs text-gray-500">Vuelve a {shortlistColumnLabel(member.column)}. La nota responde al motivo del cliente y queda en el historial.</p>
+                            <textarea
+                                value={reply}
+                                onChange={event => setReply(event.target.value)}
+                                rows={3}
+                                placeholder="Respuesta al motivo de rechazo"
+                                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                            />
+                            <button type="submit" disabled={busy || !reply.trim()} className="text-sm px-3 py-1.5 rounded-lg bg-primary-600 text-white disabled:opacity-40">
+                                Reincorporar
+                            </button>
+                        </form>
+                    )}
                     {blockedNote && <p className="text-sm text-amber-800">{blockedNote}</p>}
                 </div>
             </div>
@@ -700,9 +733,14 @@ const MemberPanel: React.FC<{
 const CommentBubble: React.FC<{ event: ShortlistEvent }> = ({ event }) => {
     const name = event.actorName || (event.actorType === 'client' ? 'Cliente' : 'Equipo');
     const tone = actorTone(name);
+    const reinstatement = event.payload?.kind === 'reinstatement';
+    const rejectionReason = typeof event.payload?.rejectionReason === 'string' ? event.payload.rejectionReason : '';
     return (
         <li className="text-sm rounded-lg px-3 py-2 border-l-4" style={{ backgroundColor: tone.bg, borderLeftColor: tone.border }}>
-            <p className="text-[11px] font-semibold" style={{ color: tone.fg }}>{name}</p>
+            <p className="text-[11px] font-semibold" style={{ color: tone.fg }}>{reinstatement ? `${name} · reincorporación` : name}</p>
+            {reinstatement && rejectionReason && (
+                <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap">Motivo del cliente: {rejectionReason}</p>
+            )}
             <p className="text-gray-900 whitespace-pre-wrap mt-0.5">{event.body}</p>
             <p className="text-[11px] mt-1" style={{ color: tone.fg }}>{formatShortlistWhen(event.createdAt)}</p>
         </li>

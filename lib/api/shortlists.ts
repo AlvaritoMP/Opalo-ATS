@@ -940,6 +940,39 @@ export const shortlistsApi = {
         });
     },
 
+    async reinstateMember(memberId: string, note: string, actor: ShortlistActor): Promise<void> {
+        const text = note.trim();
+        if (!text) throw new Error('Escriba la respuesta al motivo de rechazo.');
+        if (actor.actorType !== 'staff') throw new Error('Solo el equipo puede reincorporar a un candidato.');
+        const member = await readMember(memberId);
+        await requireOpen(member.shortlistId);
+        if (member.status !== 'rejected') throw new Error('Este candidato no está rechazado.');
+        const { error } = await supabase
+            .from('shortlist_members')
+            .update({
+                status: 'active',
+                rejection_reason: null,
+                rejected_at: null,
+                updated_at: new Date().toISOString(),
+            })
+            .eq('id', memberId);
+        if (error) throw new Error(error.message);
+        await insertEvent({
+            shortlistId: member.shortlistId,
+            memberId,
+            candidateId: member.candidateId,
+            eventType: 'comment',
+            body: text,
+            actor,
+            payload: {
+                kind: 'reinstatement',
+                candidateName: member.candidate?.name || 'Candidato',
+                rejectionReason: member.rejectionReason || null,
+                column: member.column,
+            },
+        });
+    },
+
     async commentMember(memberId: string, body: string, actor: ShortlistActor): Promise<void> {
         const text = body.trim();
         if (!text) throw new Error('Escriba un comentario.');
