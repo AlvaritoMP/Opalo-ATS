@@ -3,9 +3,9 @@ import { ShortlistSurface } from './ShortlistTable';
 import { ClientShortlistHelp, ShortlistDownloadButton } from './ShortlistGuide';
 import { shortlistsApi } from '../lib/api/shortlists';
 import { settingsApi } from '../lib/api/settings';
-import { normalizeAccessDni, readPublicShortlistToken } from '../lib/shortlists';
+import { accessEntryName, normalizeAccessDni, readPublicShortlistToken } from '../lib/shortlists';
 import { toggleShortlistMark } from '../lib/shortlistPeople';
-import type { Shortlist, ShortlistColumnKey, ShortlistEvent, ShortlistMember } from '../types';
+import type { Shortlist, ShortlistActor, ShortlistColumnKey, ShortlistEvent, ShortlistMember } from '../types';
 
 interface RoomState {
     shortlist: Shortlist;
@@ -15,6 +15,10 @@ interface RoomState {
 
 function sessionKey(token: string): string {
     return `shortlist-dni:${token}`;
+}
+
+function clientActor(shortlist: Shortlist): ShortlistActor {
+    return { actorType: 'client', actorName: accessEntryName(shortlist.accessEntries, shortlist.accessDni) };
 }
 
 export const PublicShortlist: React.FC = () => {
@@ -47,7 +51,7 @@ export const PublicShortlist: React.FC = () => {
             const seenKey = `shortlist-access:${token}`;
             if (!sessionStorage.getItem(seenKey)) {
                 sessionStorage.setItem(seenKey, '1');
-                void shortlistsApi.logAccess(result.shortlist.id).catch(() => undefined);
+                void shortlistsApi.logAccess(result.shortlist.id, clientActor(result.shortlist).actorName).catch(() => undefined);
             }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'No se pudo abrir la sala.');
@@ -171,23 +175,23 @@ export const PublicShortlist: React.FC = () => {
                     mode="client"
                     busy={busy}
                     onMove={(memberId, column: ShortlistColumnKey) => {
-                        void run(() => shortlistsApi.moveMember(memberId, column, { actorType: 'client', actorName: 'Cliente' }, 'client'));
+                        void run(() => shortlistsApi.moveMember(memberId, column, clientActor(room.shortlist), 'client'));
                     }}
                     onReject={(memberId, reason) => {
-                        void run(() => shortlistsApi.rejectMember(memberId, reason, { actorType: 'client', actorName: 'Cliente' }));
+                        void run(() => shortlistsApi.rejectMember(memberId, reason, clientActor(room.shortlist)));
                     }}
                     onComment={(memberId, body) => {
-                        void run(() => shortlistsApi.commentMember(memberId, body, { actorType: 'client', actorName: 'Cliente' }));
+                        void run(() => shortlistsApi.commentMember(memberId, body, clientActor(room.shortlist)));
                     }}
                     onCommentRoom={body => {
-                        void run(() => shortlistsApi.commentOnRoom(room.shortlist.id, body, { actorType: 'client', actorName: 'Cliente' }));
+                        void run(() => shortlistsApi.commentOnRoom(room.shortlist.id, body, clientActor(room.shortlist)));
                     }}
                     onSetAvailability={proposal => {
-                        void run(() => shortlistsApi.setAvailability(room.shortlist.id, proposal, { actorType: 'client', actorName: 'Cliente' }));
+                        void run(() => shortlistsApi.setAvailability(room.shortlist.id, proposal, clientActor(room.shortlist)));
                     }}
-                    viewer={{ actorType: 'client', actorName: 'Cliente' }}
+                    viewer={clientActor(room.shortlist)}
                     onToggleMark={(memberId, key) => {
-                        const who = { actorType: 'client' as const, actorName: 'Cliente' };
+                        const who = clientActor(room.shortlist);
                         setRoom(current => current && ({
                             ...current,
                             members: current.members.map(member => member.id === memberId

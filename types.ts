@@ -793,6 +793,8 @@ export interface Shortlist {
     accessDni: string;
     /** Documentos que pueden abrir la sala. En el enlace público solo figura el que se usó para entrar. */
     accessDnis: string[];
+    /** DNI autorizados y el nombre con el que se identifican sus acciones. En el enlace público solo figura quien entró. */
+    accessEntries: { dni: string; name: string }[];
     token: string;
     status: ShortlistStatus;
     showDocuments: boolean;

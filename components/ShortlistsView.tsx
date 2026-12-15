@@ -5,7 +5,7 @@ import { ClientShortlistHelp, ShortlistDownloadButton } from './ShortlistGuide';
 import { ShortlistSurface } from './ShortlistTable';
 import { clientsApi } from '../lib/api/clients';
 import { shortlistsApi, ShortlistSchemaError } from '../lib/api/shortlists';
-import { buildPublicShortlistUrl, formatAccessDnis, shareShortlistOnWhatsApp } from '../lib/shortlists';
+import { buildPublicShortlistUrl, formatAccessEntries, shareShortlistOnWhatsApp } from '../lib/shortlists';
 import { editorFieldsFromSaved, optionToField, publishableClientFields, SHORTLIST_CANDIDATE_COLUMNS, SHORTLIST_FIELD_OPTIONS } from '../lib/shortlistClientFields';
 import { normalizeColumnNameKey, setBulkSelectedProcessId } from '../lib/bulkTableColumns';
 import { toggleShortlistMark } from '../lib/shortlistPeople';
@@ -55,7 +55,7 @@ export const ShortlistsView: React.FC = () => {
         return accessibleRooms.filter(item => foldSearch([
             item.title,
             item.clientLabel,
-            item.accessDnis.join(' '),
+            item.accessEntries.map(entry => `${entry.name} ${entry.dni}`).join(' '),
             item.createdByName,
             item.status === 'open' ? 'abierta' : 'cerrada',
         ].filter(Boolean).join(' ')).includes(needle));
@@ -211,7 +211,7 @@ export const ShortlistsView: React.FC = () => {
                             <ShortlistDownloadButton shortlist={room.shortlist} members={room.members} />
                         </div>
                         <p className="text-sm text-gray-500">
-                            {room.shortlist.clientLabel || 'Sin cliente'} · acceso con DNI {formatAccessDnis(room.shortlist.accessDnis)}
+                            {room.shortlist.clientLabel || 'Sin cliente'} · acceso {formatAccessEntries(room.shortlist.accessEntries)}
                             {room.shortlist.status === 'closed' ? ' · cerrada' : ' · abierta'}
                         </p>
                     </div>
@@ -392,7 +392,7 @@ export const ShortlistsView: React.FC = () => {
                                 </span>
                             </div>
                             <p className="text-sm text-gray-500 mt-1">{item.clientLabel || 'Sin cliente'}</p>
-                            <p className="text-xs text-gray-400 mt-1">DNI {formatAccessDnis(item.accessDnis, 3)}</p>
+                            <p className="text-xs text-gray-400 mt-1">{formatAccessEntries(item.accessEntries, 2)}</p>
                             <p className="text-xs text-gray-500 mt-2">
                                 Presentación {item.counts.presentacion} · Entrevista {item.counts.entrevista} · Finalistas {item.counts.finalista} · Rechazados {item.counts.rejected}
                             </p>
@@ -686,7 +686,9 @@ const ShortlistFormModal: React.FC<{
     const [title, setTitle] = useState(existing?.title || '');
     const [clientId, setClientId] = useState(existing?.clientId || '');
     const [clientName, setClientName] = useState(existing?.clientLabel || '');
-    const [dnis, setDnis] = useState<string[]>(() => existing?.accessDnis?.length ? [...existing.accessDnis] : ['']);
+    const [accessRows, setAccessRows] = useState<{ dni: string; name: string }[]>(() => existing?.accessEntries?.length
+        ? existing.accessEntries.map(entry => ({ dni: entry.dni, name: entry.name }))
+        : [{ dni: '', name: '' }]);
     const [showDocuments, setShowDocuments] = useState(existing?.showDocuments ?? true);
     const [showAssessments, setShowAssessments] = useState(existing?.showAssessments ?? true);
     const [showProfile, setShowProfile] = useState(existing?.showProfile ?? true);
@@ -712,7 +714,7 @@ const ShortlistFormModal: React.FC<{
                 title,
                 clientId: clientId || undefined,
                 clientLabel: clientName.trim() || client?.razonSocial,
-                accessDnis: dnis,
+                accessEntries: accessRows,
                 showDocuments,
                 showAssessments,
                 showProfile,
@@ -796,21 +798,27 @@ const ShortlistFormModal: React.FC<{
                     </label>
                     <div className="block text-sm">
                         <span className="text-gray-700">DNI de acceso</span>
-                        <p className="text-xs text-gray-500 mt-0.5">Una persona por DNI. Todas entran con el mismo enlace.</p>
+                        <p className="text-xs text-gray-500 mt-0.5">Una persona por DNI. El nombre identifica sus comentarios y cambios. Si lo deja vacío, se muestra el DNI.</p>
                         <div className="mt-1 space-y-2">
-                            {dnis.map((value, index) => (
+                            {accessRows.map((row, index) => (
                                 <div key={index} className="flex gap-2">
                                     <input
-                                        value={value}
-                                        onChange={event => setDnis(current => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}
+                                        value={row.dni}
+                                        onChange={event => setAccessRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, dni: event.target.value } : item))}
                                         inputMode="numeric"
-                                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2"
-                                        placeholder="Documento de quien revisa"
+                                        className="w-36 border border-gray-300 rounded-lg px-3 py-2"
+                                        placeholder="DNI"
                                     />
-                                    {dnis.length > 1 && (
+                                    <input
+                                        value={row.name}
+                                        onChange={event => setAccessRows(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))}
+                                        className="flex-1 border border-gray-300 rounded-lg px-3 py-2"
+                                        placeholder="Nombre o alias"
+                                    />
+                                    {accessRows.length > 1 && (
                                         <button
                                             type="button"
-                                            onClick={() => setDnis(current => current.filter((_, itemIndex) => itemIndex !== index))}
+                                            onClick={() => setAccessRows(current => current.filter((_, itemIndex) => itemIndex !== index))}
                                             className="px-3 py-2 text-sm rounded-lg border border-gray-300 text-gray-700"
                                         >
                                             Quitar
@@ -821,7 +829,7 @@ const ShortlistFormModal: React.FC<{
                         </div>
                         <button
                             type="button"
-                            onClick={() => setDnis(current => [...current, ''])}
+                            onClick={() => setAccessRows(current => [...current, { dni: '', name: '' }])}
                             className="mt-2 text-sm text-primary-700 hover:underline"
                         >
                             Agregar otro DNI

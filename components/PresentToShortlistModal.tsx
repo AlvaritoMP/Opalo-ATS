@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAppState } from '../App';
 import { shortlistsApi, ShortlistSchemaError } from '../lib/api/shortlists';
-import { formatAccessDnis, shortlistColumnLabel } from '../lib/shortlists';
+import { formatAccessEntries, shortlistColumnLabel } from '../lib/shortlists';
 import { toUuidOrNull } from '../lib/uuid';
 import type { Shortlist, ShortlistMember } from '../types';
 
@@ -137,7 +137,7 @@ export const PresentToShortlistModal: React.FC<PresentToShortlistModalProps> = (
                                     />
                                     <span>
                                         <span className="block text-sm font-medium text-gray-900">{room.title}</span>
-                                        <span className="block text-xs text-gray-500">{room.clientLabel || 'Sin cliente del catálogo'} · DNI {formatAccessDnis(room.accessDnis, 3)}</span>
+                                        <span className="block text-xs text-gray-500">{room.clientLabel || 'Sin cliente del catálogo'} · {formatAccessEntries(room.accessEntries, 2)}</span>
                                         {place?.status === 'active' && (
                                             <span className="block text-xs text-primary-700 mt-1">Ya está en {shortlistColumnLabel(place.column)}</span>
                                         )}

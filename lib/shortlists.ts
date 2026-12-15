@@ -66,6 +66,19 @@ export function isValidAccessDni(value?: string | null): boolean {
 
 export const MAX_ACCESS_DNIS = 30;
 
+export interface ShortlistAccessEntry {
+    dni: string;
+    name: string;
+}
+
+export function sanitizeAccessName(value?: string | null): string {
+    return String(value || '')
+        .replace(/[|,;\n\r]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80);
+}
+
 /** Lee los DNI guardados en la sala. Un valor antiguo, de un solo documento, sigue siendo válido. */
 export function parseStoredAccessDnis(value?: string | null): string[] {
     const seen = new Set<string>();
@@ -136,6 +149,86 @@ export function accessDniIsAllowed(allowed: string[], entered?: string | null): 
     return dni.length >= 8 && allowed.includes(dni);
 }
 
+/** Lee DNI y alias. Un valor antiguo, sin nombre, sigue siendo válido. El formato guardado es `dni|nombre`, separado por comas. */
+export function parseStoredAccessEntries(value?: string | null): ShortlistAccessEntry[] {
+    const seen = new Set<string>();
+    const entries: ShortlistAccessEntry[] = [];
+    for (const part of String(value || '').split(/[,;\n]+/)) {
+        const trimmed = part.trim();
+        if (!trimmed) continue;
+        const pipe = trimmed.indexOf('|');
+        const dniSource = pipe >= 0 ? trimmed.slice(0, pipe) : trimmed;
+        const name = pipe >= 0 ? sanitizeAccessName(trimmed.slice(pipe + 1)) : '';
+        const groups = dniSource.trim().split(/\s+/).map(chunk => normalizeAccessDni(chunk)).filter(Boolean);
+        const tokens = pipe < 0 && groups.length > 1 && groups.every(group => group.length >= 8)
+            ? groups
+            : [normalizeAccessDni(dniSource)];
+        tokens.forEach((dni, index) => {
+            if (dni.length < 8 || seen.has(dni)) return;
+            seen.add(dni);
+            entries.push({ dni, name: index === 0 ? name : '' });
+        });
+    }
+    return entries;
+}
+
+export function collectAccessEntries(rows: { dni: string; name: string }[]): { entries: ShortlistAccessEntry[]; invalid: string[] } {
+    const invalid: string[] = [];
+    const seen = new Set<string>();
+    const entries: ShortlistAccessEntry[] = [];
+    for (const row of rows) {
+        const name = sanitizeAccessName(row.name);
+        if (!row.dni.trim()) continue;
+        const parsed = collectAccessDnis([row.dni]);
+        invalid.push(...parsed.invalid);
+        parsed.dnis.forEach((dni, index) => {
+            if (seen.has(dni)) return;
+            seen.add(dni);
+            entries.push({ dni, name: index === 0 ? name : '' });
+        });
+    }
+    return { entries, invalid };
+}
+
+export function assertAccessEntries(rows: { dni: string; name: string }[]): ShortlistAccessEntry[] {
+    const namedWithoutDni = rows
+        .filter(row => !row.dni.trim() && sanitizeAccessName(row.name))
+        .map(row => sanitizeAccessName(row.name));
+    if (namedWithoutDni.length > 0) {
+        throw new Error(`Escriba el DNI de ${namedWithoutDni.join(', ')}.`);
+    }
+    const { entries, invalid } = collectAccessEntries(rows);
+    if (invalid.length > 0) {
+        throw new Error(`Cada DNI de acceso debe tener al menos 8 dígitos. Revise: ${invalid.join(', ')}.`);
+    }
+    if (entries.length === 0) throw new Error('Agregue al menos un DNI de acceso.');
+    if (entries.length > MAX_ACCESS_DNIS) throw new Error(`Puede habilitar hasta ${MAX_ACCESS_DNIS} DNI en una sala.`);
+    return entries;
+}
+
+export function serializeAccessEntries(entries: ShortlistAccessEntry[]): string {
+    return entries.map(entry => {
+        const name = sanitizeAccessName(entry.name);
+        return name ? `${entry.dni}|${name}` : entry.dni;
+    }).join(',');
+}
+
+export function accessEntryName(entries: ShortlistAccessEntry[] | undefined, dni?: string | null): string {
+    const digits = normalizeAccessDni(dni);
+    const named = entries?.find(entry => entry.dni === digits)?.name?.trim();
+    if (named) return named;
+    if (digits) return `DNI ${digits}`;
+    return 'Cliente';
+}
+
+export function formatAccessEntries(entries: ShortlistAccessEntry[] | undefined, limit = 0): string {
+    const labels = (entries || []).map(entry => entry.name ? `${entry.name} (${entry.dni})` : entry.dni).filter(Boolean);
+    if (limit > 0 && labels.length > limit) {
+        return `${labels.slice(0, limit).join(', ')} y ${labels.length - limit} más`;
+    }
+    return labels.join(', ');
+}
+
 export function formatAccessDnis(dnis: string[], limit = 0): string {
     const clean = dnis.filter(Boolean);
     if (limit > 0 && clean.length > limit) {
@@ -150,15 +243,17 @@ export function buildPublicShortlistUrl(token: string): string {
     return url.toString();
 }
 
-export function shareShortlistOnWhatsApp(input: { title: string; token: string; accessDni?: string; accessDnis?: string[]; clientLabel?: string }): void {
+export function shareShortlistOnWhatsApp(input: { title: string; token: string; accessDni?: string; accessDnis?: string[]; accessEntries?: ShortlistAccessEntry[]; clientLabel?: string }): void {
     const url = buildPublicShortlistUrl(input.token);
-    const dnis = input.accessDnis?.length ? input.accessDnis : parseStoredAccessDnis(input.accessDni);
+    const entries = input.accessEntries?.length
+        ? input.accessEntries
+        : (input.accessDnis?.length ? input.accessDnis.map(dni => ({ dni, name: '' })) : parseStoredAccessEntries(input.accessDni));
     const greeting = input.clientLabel
         ? `Hola. Le compartimos la presentación de candidatos de ${input.clientLabel}.`
         : 'Hola. Le compartimos una presentación de candidatos.';
-    const dniLine = dnis.length <= 1
-        ? `Use este DNI para ingresar: ${dnis[0] || ''}`
-        : ['Puede ingresar con su DNI. Están habilitados:', ...dnis].join('\n');
+    const dniLine = entries.length <= 1
+        ? `Use este DNI para ingresar: ${entries[0]?.dni || ''}`
+        : ['Puede ingresar con su DNI. Están habilitados:', ...entries.map(entry => entry.name ? `${entry.name}: ${entry.dni}` : entry.dni)].join('\n');
     const text = [
         greeting,
         input.title,

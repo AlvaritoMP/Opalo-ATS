@@ -41,11 +41,17 @@ function normalizeDni(value: unknown): string {
 function storedAccessDnis(value: unknown): string[] {
   const seen = new Set<string>()
   const dnis: string[] = []
-  for (const part of String(value || '').split(/[,;\s]+/)) {
-    const dni = part.replace(/\D/g, '')
-    if (dni.length < 8 || seen.has(dni)) continue
-    seen.add(dni)
-    dnis.push(dni)
+  for (const part of String(value || '').split(/[,;\n]+/)) {
+    const dniSource = (part.split('|')[0] || '').trim()
+    const groups = dniSource.split(/\s+/).map(chunk => chunk.replace(/\D/g, '')).filter(Boolean)
+    const tokens = groups.length > 1 && groups.every(group => group.length >= 8)
+      ? groups
+      : [dniSource.replace(/\D/g, '')]
+    for (const dni of tokens) {
+      if (dni.length < 8 || seen.has(dni)) continue
+      seen.add(dni)
+      dnis.push(dni)
+    }
   }
   return dnis
 }

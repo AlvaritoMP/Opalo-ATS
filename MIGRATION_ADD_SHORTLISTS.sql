@@ -123,7 +123,7 @@ COMMENT ON COLUMN public.shortlists.table_columns IS
 'Columnas de la vista tabla. fixed: datos de la sala. data: nombres de columnas del proceso. El cliente solo lee esa vista.';
 
 COMMENT ON COLUMN public.shortlists.access_dni IS
-'DNI autorizados para entrar como cliente, separados por coma. El enlace más cualquiera de esos DNI abre la sala.';
+'DNI autorizados para entrar como cliente, separados por coma. Cada uno puede llevar un alias: dni|nombre. El enlace más cualquiera de esos DNI abre la sala.';
 
 SELECT table_name
 FROM information_schema.tables
