@@ -124,11 +124,15 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     const commentsByMember = useMemo(() => {
         const map = new Map<string, ShortlistEvent[]>();
         for (const event of events) {
-            if (event.eventType !== 'comment' || !event.memberId) continue;
+            if (!event.memberId) continue;
+            if (event.eventType !== 'comment' && event.eventType !== 'rejected') continue;
             if (event.payload?.kind === 'interview' || event.payload?.kind === 'appointment') continue;
             const list = map.get(event.memberId) || [];
             list.push(event);
             map.set(event.memberId, list);
+        }
+        for (const list of map.values()) {
+            list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         }
         return map;
     }, [events]);
@@ -346,7 +350,15 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                         {' '}
                                         {shortlistEventText(event)}
                                     </p>
-                                    {event.body && event.payload?.scope !== 'room' && <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap">{event.body}</p>}
+                                    {event.body && event.payload?.scope !== 'room' && (
+                                        <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap">
+                                            {event.eventType === 'rejected'
+                                                ? `Motivo del rechazo: ${event.body}`
+                                                : event.payload?.kind === 'reinstatement'
+                                                    ? `Por qué se reincorporó: ${event.body}`
+                                                    : event.body}
+                                        </p>
+                                    )}
                                     <p className="text-[11px] text-gray-400 mt-0.5">{formatShortlistWhen(event.createdAt)}</p>
                                 </li>
                             ))}
@@ -613,9 +625,9 @@ const MemberPanel: React.FC<{
                     />
 
                     <section>
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Comentarios</h3>
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-2">Decisiones y comentarios</h3>
                         <ul className="space-y-2 mb-2">
-                            {comments.length === 0 && <li className="text-xs text-gray-400">Sin comentarios.</li>}
+                            {comments.length === 0 && <li className="text-xs text-gray-400">Sin decisiones ni comentarios.</li>}
                             {comments.map(event => (
                                 <CommentBubble key={event.id} event={event} />
                             ))}
@@ -732,15 +744,31 @@ const MemberPanel: React.FC<{
 
 const CommentBubble: React.FC<{ event: ShortlistEvent }> = ({ event }) => {
     const name = event.actorName || (event.actorType === 'client' ? 'Cliente' : 'Equipo');
+    if (event.eventType === 'rejected') {
+        return (
+            <li className="text-sm rounded-lg px-3 py-2 border-l-4 border-red-600 bg-red-50">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-red-800">Cliente · rechazó</p>
+                <p className="text-[11px] font-medium text-red-900 mt-0.5">{name}</p>
+                <p className="text-gray-900 whitespace-pre-wrap mt-1">{event.body}</p>
+                <p className="text-[11px] text-red-800 mt-1">{formatShortlistWhen(event.createdAt)}</p>
+            </li>
+        );
+    }
+    if (event.payload?.kind === 'reinstatement') {
+        return (
+            <li className="text-sm rounded-lg px-3 py-2 border-l-4 border-primary-700 bg-primary-50">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-primary-800">Equipo · reincorporó</p>
+                <p className="text-[11px] font-medium text-primary-950 mt-0.5">{name}</p>
+                <p className="text-gray-900 whitespace-pre-wrap mt-1">{event.body}</p>
+                <p className="text-[11px] text-primary-800 mt-1">{formatShortlistWhen(event.createdAt)}</p>
+            </li>
+        );
+    }
     const tone = actorTone(name);
-    const reinstatement = event.payload?.kind === 'reinstatement';
-    const rejectionReason = typeof event.payload?.rejectionReason === 'string' ? event.payload.rejectionReason : '';
+    const role = event.actorType === 'client' ? 'Cliente' : 'Equipo';
     return (
         <li className="text-sm rounded-lg px-3 py-2 border-l-4" style={{ backgroundColor: tone.bg, borderLeftColor: tone.border }}>
-            <p className="text-[11px] font-semibold" style={{ color: tone.fg }}>{reinstatement ? `${name} · reincorporación` : name}</p>
-            {reinstatement && rejectionReason && (
-                <p className="text-xs text-gray-600 mt-0.5 whitespace-pre-wrap">Motivo del cliente: {rejectionReason}</p>
-            )}
+            <p className="text-[11px] font-semibold" style={{ color: tone.fg }}>{role} · {name}</p>
             <p className="text-gray-900 whitespace-pre-wrap mt-0.5">{event.body}</p>
             <p className="text-[11px] mt-1" style={{ color: tone.fg }}>{formatShortlistWhen(event.createdAt)}</p>
         </li>
