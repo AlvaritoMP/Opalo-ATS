@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Settings } from 'lucide-react';
+import { CalendarCheck, Settings } from 'lucide-react';
 import {
     SHORTLIST_COLUMNS,
     canMoveShortlistColumn,
@@ -57,6 +57,33 @@ export interface FinalAppointment {
 
 function memberName(member: ShortlistMember): string {
     return member.candidate?.name || 'Candidato no disponible';
+}
+
+function upcomingAppointment(events: ShortlistEvent[], memberId: string): { label: string } | null {
+    const today = dayKey(new Date());
+    let best: { date: string; start: string } | null = null;
+    for (const event of events) {
+        if (event.memberId !== memberId || event.payload?.kind !== 'appointment') continue;
+        const slots = Array.isArray(event.payload?.slots) ? event.payload.slots : [];
+        for (const item of slots) {
+            const slot = item && typeof item === 'object' ? item as { date?: string; start?: string; end?: string } : {};
+            if (!slot.date || slot.date < today) continue;
+            const start = slot.start || '';
+            if (!best || slot.date < best.date || (slot.date === best.date && start < best.start)) {
+                best = { date: slot.date, start };
+            }
+        }
+    }
+    if (!best) return null;
+    return { label: [formatSlotDate(best.date), best.start].filter(Boolean).join(' ') };
+}
+
+function formatSlotDate(value: string): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return value;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
 }
 
 async function openShortlistDocument(shortlist: Shortlist, doc: ShortlistDocument): Promise<void> {
@@ -231,9 +258,12 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                             onClick={() => setSelectedId(member.id)}
                                             className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-pointer hover:border-primary-300"
                                         >
-                                            <div className="flex items-start justify-between gap-2">
-                                                <p className="font-medium text-gray-900 text-sm min-w-0">{memberName(member)}</p>
-                                                <MarkStrip marks={member.marks} align="end" />
+                                            <div className="flex items-center justify-between gap-2">
+                                                <p className="font-medium text-gray-900 text-sm min-w-0 truncate">{memberName(member)}</p>
+                                                <span className="flex items-center gap-1 shrink-0">
+                                                    <AppointmentBadge events={events} memberId={member.id} />
+                                                    <MarkStrip marks={member.marks} align="end" />
+                                                </span>
                                             </div>
                                             <CardOrigin candidate={member.candidate} />
                                             <p className="text-xs text-gray-500 mt-1 truncate">
@@ -772,6 +802,17 @@ const CommentBubble: React.FC<{ event: ShortlistEvent }> = ({ event }) => {
             <p className="text-gray-900 whitespace-pre-wrap mt-0.5">{event.body}</p>
             <p className="text-[11px] mt-1" style={{ color: tone.fg }}>{formatShortlistWhen(event.createdAt)}</p>
         </li>
+    );
+};
+
+const AppointmentBadge: React.FC<{ events: ShortlistEvent[]; memberId: string }> = ({ events, memberId }) => {
+    const appointment = upcomingAppointment(events, memberId);
+    if (!appointment) return null;
+    return (
+        <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] leading-none text-indigo-700">
+            <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>{appointment.label}</span>
+        </span>
     );
 };
 
