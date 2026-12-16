@@ -4,15 +4,16 @@ import { shortlistsApi } from '../lib/api/shortlists';
 import { downloadShortlistGrid } from '../lib/shortlistExport';
 import { normalizeColumnNameKey } from '../lib/bulkTableColumns';
 import {
+    agendaTableCell,
+    agendaTableColumns,
     fixedColumnLabel,
     fixedColumnsOffered,
     shortlistTableCell,
-    shortlistTableMatrix,
     shortlistTableTsv,
     visibleShortlistTableColumns,
     type ShortlistTableColumn,
 } from '../lib/shortlistTable';
-import type { Shortlist, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
+import type { Shortlist, ShortlistEvent, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
 
 type ViewMode = 'board' | 'table';
 
@@ -76,6 +77,7 @@ export const ShortlistSurface: React.FC<ShortlistBoardProps & {
                 <ShortlistTable
                     shortlist={board.shortlist}
                     members={board.members}
+                    events={board.events}
                     canChooseColumns={canChoose}
                     onSaveLayout={onSaveTableLayout}
                 />
@@ -99,20 +101,26 @@ const ViewTab: React.FC<{ active: boolean; onClick: () => void; children: React.
 const ShortlistTable: React.FC<{
     shortlist: Shortlist;
     members: ShortlistMember[];
+    events: ShortlistEvent[];
     canChooseColumns: boolean;
     onSaveLayout?: (layout: ShortlistTableLayout) => Promise<void>;
-}> = ({ shortlist, members, canChooseColumns, onSaveLayout }) => {
+}> = ({ shortlist, members, events, canChooseColumns, onSaveLayout }) => {
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<{ id: string; dir: 'asc' | 'desc' } | null>(null);
     const [notice, setNotice] = useState('');
     const [pickerOpen, setPickerOpen] = useState(false);
-    const columns = useMemo(() => shortlistTableMatrix(shortlist, []).columns, [shortlist]);
+    const columns = useMemo(
+        () => [...visibleShortlistTableColumns(shortlist), ...agendaTableColumns(events)],
+        [shortlist, events],
+    );
 
     const rows = useMemo(() => {
         const needle = fold(query.trim());
         const mapped = members.map(member => ({
             member,
-            cells: columns.map(column => shortlistTableCell(member, column)),
+            cells: columns.map(column => column.kind === 'agenda'
+                ? agendaTableCell(member, events, column.source || '')
+                : shortlistTableCell(member, column)),
         }));
         const filtered = needle
             ? mapped.filter(row => fold(row.cells.join(' ')).includes(needle))
@@ -122,7 +130,7 @@ const ShortlistTable: React.FC<{
         if (index < 0) return filtered;
         const direction = sort.dir === 'asc' ? 1 : -1;
         return [...filtered].sort((a, b) => a.cells[index].localeCompare(b.cells[index], 'es', { numeric: true, sensitivity: 'base' }) * direction);
-    }, [members, columns, query, sort]);
+    }, [members, columns, events, query, sort]);
 
     const copyTable = async () => {
         const text = shortlistTableTsv(columns.map(column => column.label), rows.map(row => row.cells));
@@ -151,11 +159,14 @@ const ShortlistTable: React.FC<{
 
     const persistColumns = async (next: ShortlistTableColumn[]) => {
         if (!onSaveLayout) return;
-        const specs: ShortlistTableColumnSpec[] = next.map(column => ({
-            kind: column.kind,
-            key: column.kind === 'data' ? (column.source || column.label) : column.id,
-            label: column.label.trim() || undefined,
-        }));
+        const specs: ShortlistTableColumnSpec[] = next.flatMap(column => {
+            if (column.kind === 'agenda') return [];
+            return [{
+                kind: column.kind,
+                key: column.kind === 'data' ? (column.source || column.label) : column.id,
+                label: column.label.trim() || undefined,
+            }];
+        });
         if (!specs.some(column => column.kind === 'fixed' && column.key === 'name')) {
             specs.unshift({ kind: 'fixed', key: 'name', label: 'Candidato' });
         }
@@ -209,7 +220,7 @@ const ShortlistTable: React.FC<{
             </div>
             <p className="text-sm text-gray-600">
                 {canChooseColumns
-                    ? 'Arrastre un encabezado para cambiar el orden, o pulse × para quitarlo. Paso, Estado y Proceso se mueven y se quitan como el resto. En Columnas también puede cambiar el título. El cliente ve esta tabla y no puede editarla.'
+                    ? 'Arrastre un encabezado para cambiar el orden, o pulse × para quitarlo. Paso, Estado y Proceso se mueven y se quitan como el resto. En Columnas también puede cambiar el título. La primera cita de cada persona va en 1.ª entrevista; la siguiente abre otra columna. El cliente ve esta tabla y no puede editarla.'
                     : 'Vista de solo lectura. Puede seleccionar celdas para copiarlas, copiar la tabla completa o descargar el Excel.'}
             </p>
             {notice && <p className="text-sm text-gray-700">{notice}</p>}
@@ -220,14 +231,14 @@ const ShortlistTable: React.FC<{
                     onSave={onSaveLayout}
                 />
             )}
-            <div className="border border-gray-200 rounded-xl bg-white overflow-auto max-h-[calc(100dvh-12rem)]">
-                <table className="min-w-full text-sm border-collapse">
+            <div className="border border-gray-200 rounded-xl bg-white overflow-auto overscroll-x-contain max-h-[calc(100dvh-12rem)]">
+                <table className="w-max min-w-full text-sm border-collapse">
                     <thead className="sticky top-0 z-10 bg-gray-50">
                         <tr>
                             {columns.map((column, index) => {
                                 const mark = sort?.id === column.id ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : '';
                                 const pinName = column.id === 'name' && index === 0;
-                                const locked = column.id === 'name';
+                                const locked = column.id === 'name' || column.kind === 'agenda';
                                 return (
                                     <th
                                         key={column.id}
@@ -298,7 +309,7 @@ const ShortlistTable: React.FC<{
                                     return (
                                         <td
                                             key={column.id}
-                                            className={`px-3 py-2 align-top text-gray-800 border-b border-gray-100 select-text ${nameCell ? `sticky left-0 whitespace-nowrap font-medium text-gray-900 ${stripe}` : 'whitespace-pre-wrap break-words max-w-xs'}`}
+                                            className={`px-3 py-2 align-middle text-gray-800 border-b border-gray-100 select-text whitespace-nowrap ${nameCell ? `sticky left-0 z-10 font-medium text-gray-900 ${stripe}` : ''}`}
                                         >
                                             {value || <span className="text-gray-300 select-none">—</span>}
                                         </td>

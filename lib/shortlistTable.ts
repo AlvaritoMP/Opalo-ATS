@@ -1,4 +1,4 @@
-import type { Shortlist, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
+import type { Shortlist, ShortlistEvent, ShortlistMember, ShortlistTableColumnSpec, ShortlistTableFixedId, ShortlistTableLayout } from '../types';
 import { normalizeColumnNameKey } from './bulkTableColumns';
 import { SHORTLIST_MARKS } from './shortlistPeople';
 import { clientVisibleDocuments, shortlistColumnLabel } from './shortlists';
@@ -21,8 +21,8 @@ const FIXED_IDS = new Set<string>(SHORTLIST_TABLE_FIXED.map(column => column.id)
 export interface ShortlistTableColumn {
     id: string;
     label: string;
-    kind: 'fixed' | 'data';
-    /** Nombre del dato de origen, cuando el encabezado visible es otro. */
+    kind: 'fixed' | 'data' | 'agenda';
+    /** Nombre del dato de origen, o la fecha de la cita, cuando el encabezado visible es otro. */
     source?: string;
 }
 
@@ -118,6 +118,36 @@ export function visibleShortlistTableColumns(shortlist: Shortlist): ShortlistTab
 
 export function fixedColumnsOffered(shortlist: Shortlist): { id: ShortlistTableFixedId; label: string }[] {
     return SHORTLIST_TABLE_FIXED.filter(column => columnAllowed(shortlist, column.id));
+}
+
+/** La primera cita de todos va en la misma columna. La segunda y la tercera abren la columna siguiente. */
+export function agendaTableColumns(events: ShortlistEvent[]): ShortlistTableColumn[] {
+    let max = 0;
+    const counts = new Map<string, number>();
+    for (const event of events) {
+        if (event.payload?.kind !== 'appointment' || !event.memberId) continue;
+        const next = (counts.get(event.memberId) || 0) + appointmentSlots(event).length;
+        counts.set(event.memberId, next);
+        if (next > max) max = next;
+    }
+    return Array.from({ length: max }, (_, index) => {
+        const number = index + 1;
+        return {
+            id: `agenda:${number}`,
+            label: `${number}.ª entrevista`,
+            kind: 'agenda' as const,
+            source: String(number),
+        };
+    });
+}
+
+export function agendaTableCell(member: ShortlistMember, events: ShortlistEvent[], indexKey: string): string {
+    const index = Number(indexKey) - 1;
+    if (!Number.isInteger(index) || index < 0) return '';
+    const slot = memberAppointments(member.id, events)[index];
+    if (!slot) return '';
+    const hours = slot.start && slot.end ? `${slot.start}–${slot.end}` : slot.start;
+    return [formatTableSlotDate(slot.date), hours, slot.modality].filter(Boolean).join(' ');
 }
 
 export function shortlistTableCell(member: ShortlistMember, column: ShortlistTableColumn): string {
@@ -216,6 +246,38 @@ function addDataName(data: string[], seen: Set<string>, name: string): void {
     if (!clean || !key || seen.has(key)) return;
     seen.add(key);
     data.push(clean);
+}
+
+function appointmentSlots(event: ShortlistEvent): { date: string; start: string; end: string }[] {
+    const slots = Array.isArray(event.payload?.slots) ? event.payload.slots : [];
+    const parsed: { date: string; start: string; end: string }[] = [];
+    for (const item of slots) {
+        const slot = item && typeof item === 'object' ? item as { date?: string; start?: string; end?: string } : {};
+        if (!slot.date) continue;
+        parsed.push({ date: slot.date, start: slot.start || '', end: slot.end || '' });
+    }
+    return parsed;
+}
+
+function memberAppointments(memberId: string, events: ShortlistEvent[]): { date: string; start: string; end: string; modality: string }[] {
+    const slots: { date: string; start: string; end: string; modality: string }[] = [];
+    for (const event of events) {
+        if (event.memberId !== memberId || event.payload?.kind !== 'appointment') continue;
+        const modality = event.payload?.modality === 'virtual'
+            ? 'Virtual'
+            : event.payload?.modality === 'presencial' ? 'Presencial' : '';
+        for (const slot of appointmentSlots(event)) slots.push({ ...slot, modality });
+    }
+    slots.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+    return slots;
+}
+
+function formatTableSlotDate(value: string): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return value;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' });
 }
 
 function tsvCell(value: string): string {
