@@ -147,6 +147,8 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     const closed = shortlist.status === 'closed';
     const roomComments = events.filter(event => event.eventType === 'comment' && event.payload?.scope === 'room').slice().reverse();
     const active = members.filter(member => member.status === 'active');
+    const attendedCount = active.filter(member => interviewCardTone(member, events) === 'attended').length;
+    const missedCount = active.filter(member => interviewCardTone(member, events) === 'missed').length;
     const rejected = members.filter(member => member.status === 'rejected');
     const selected = members.find(member => member.id === selectedId) || null;
 
@@ -226,8 +228,8 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
             <div className={`space-y-4 min-w-0 ${phone && phonePane !== 'board' ? 'hidden' : ''}`}>
                 {events.some(event => event.payload?.kind === 'appointment') && (
                     <div className="flex items-center gap-3 px-1 text-[11px] text-gray-600">
-                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-yellow-500 bg-yellow-300" /> Asistió</span>
-                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-red-500 bg-red-300" /> No asistió</span>
+                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-yellow-500 bg-yellow-300" /> Asistió {attendedCount}</span>
+                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-red-500 bg-red-300" /> No asistió {missedCount}</span>
                     </div>
                 )}
                 <div className={phone ? '' : 'grid grid-cols-1 md:grid-cols-3 gap-3'}>
