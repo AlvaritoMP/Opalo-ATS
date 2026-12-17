@@ -6,6 +6,8 @@ import { normalizeColumnNameKey } from '../lib/bulkTableColumns';
 import {
     agendaTableCell,
     agendaTableColumns,
+    attendanceTableCell,
+    interviewSlotAt,
     fixedColumnLabel,
     fixedColumnsOffered,
     shortlistTableCell,
@@ -50,7 +52,7 @@ function readView(shortlistId: string): ViewMode {
 
 export const ShortlistSurface: React.FC<ShortlistBoardProps & {
     onSaveTableLayout?: (layout: ShortlistTableLayout) => Promise<void>;
-}> = ({ onSaveTableLayout, ...board }) => {
+}> = ({ onSaveTableLayout, onToggleAttendance, ...board }) => {
     const [view, setView] = useState<ViewMode>(() => readView(board.shortlist.id));
     const canChoose = board.mode === 'staff' && !board.readOnly && Boolean(onSaveTableLayout);
 
@@ -79,6 +81,8 @@ export const ShortlistSurface: React.FC<ShortlistBoardProps & {
                     members={board.members}
                     events={board.events}
                     canChooseColumns={canChoose}
+                    canMarkAttendance={board.mode === 'staff' && !board.readOnly && board.shortlist.status === 'open'}
+                    onToggleAttendance={onToggleAttendance}
                     onSaveLayout={onSaveTableLayout}
                 />
             )}
@@ -98,13 +102,38 @@ const ViewTab: React.FC<{ active: boolean; onClick: () => void; children: React.
     </button>
 );
 
+const AttendanceBox: React.FC<{
+    member: ShortlistMember;
+    events: ShortlistEvent[];
+    indexKey: string;
+    disabled: boolean;
+    onToggle?: (memberId: string, slotKey: string, attended: boolean) => void;
+}> = ({ member, events, indexKey, disabled, onToggle }) => {
+    const slot = interviewSlotAt(member.id, events, indexKey);
+    if (!slot) return <span className="text-gray-300 select-none">—</span>;
+    const attended = Boolean(member.interviewAttendance?.[slot.key]);
+    return (
+        <input
+            type="checkbox"
+            className="h-4 w-4"
+            checked={attended}
+            disabled={disabled || !onToggle}
+            aria-label={`Asistencia a la entrevista ${indexKey}`}
+            onClick={event => event.stopPropagation()}
+            onChange={() => onToggle?.(member.id, slot.key, !attended)}
+        />
+    );
+};
+
 const ShortlistTable: React.FC<{
     shortlist: Shortlist;
     members: ShortlistMember[];
     events: ShortlistEvent[];
     canChooseColumns: boolean;
+    canMarkAttendance: boolean;
+    onToggleAttendance?: (memberId: string, slotKey: string, attended: boolean) => void;
     onSaveLayout?: (layout: ShortlistTableLayout) => Promise<void>;
-}> = ({ shortlist, members, events, canChooseColumns, onSaveLayout }) => {
+}> = ({ shortlist, members, events, canChooseColumns, canMarkAttendance, onToggleAttendance, onSaveLayout }) => {
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<{ id: string; dir: 'asc' | 'desc' } | null>(null);
     const [notice, setNotice] = useState('');
@@ -118,9 +147,11 @@ const ShortlistTable: React.FC<{
         const needle = fold(query.trim());
         const mapped = members.map(member => ({
             member,
-            cells: columns.map(column => column.kind === 'agenda'
-                ? agendaTableCell(member, events, column.source || '')
-                : shortlistTableCell(member, column)),
+            cells: columns.map(column => {
+                if (column.kind === 'agenda') return agendaTableCell(member, events, column.source || '');
+                if (column.kind === 'attendance') return attendanceTableCell(member, events, column.source || '');
+                return shortlistTableCell(member, column);
+            }),
         }));
         const filtered = needle
             ? mapped.filter(row => fold(row.cells.join(' ')).includes(needle))
@@ -160,7 +191,7 @@ const ShortlistTable: React.FC<{
     const persistColumns = async (next: ShortlistTableColumn[]) => {
         if (!onSaveLayout) return;
         const specs: ShortlistTableColumnSpec[] = next.flatMap(column => {
-            if (column.kind === 'agenda') return [];
+            if (column.kind !== 'fixed' && column.kind !== 'data') return [];
             return [{
                 kind: column.kind,
                 key: column.kind === 'data' ? (column.source || column.label) : column.id,
@@ -220,7 +251,7 @@ const ShortlistTable: React.FC<{
             </div>
             <p className="text-sm text-gray-600">
                 {canChooseColumns
-                    ? 'Arrastre un encabezado para cambiar el orden, o pulse × para quitarlo. Paso, Estado y Proceso se mueven y se quitan como el resto. En Columnas también puede cambiar el título. La primera cita de cada persona va en 1.ª entrevista; la siguiente abre otra columna. El cliente ve esta tabla y no puede editarla.'
+                    ? 'Arrastre un encabezado para cambiar el orden, o pulse × para quitarlo. Paso, Estado y Proceso se mueven y se quitan como el resto. En Columnas también puede cambiar el título. Cada entrevista trae su casilla de asistencia. El cliente ve esta tabla y no puede editarla.'
                     : 'Vista de solo lectura. Puede seleccionar celdas para copiarlas, copiar la tabla completa o descargar el Excel.'}
             </p>
             {notice && <p className="text-sm text-gray-700">{notice}</p>}
@@ -238,7 +269,7 @@ const ShortlistTable: React.FC<{
                             {columns.map((column, index) => {
                                 const mark = sort?.id === column.id ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : '';
                                 const pinName = column.id === 'name' && index === 0;
-                                const locked = column.id === 'name' || column.kind === 'agenda';
+                                const locked = column.id === 'name' || column.kind === 'agenda' || column.kind === 'attendance';
                                 return (
                                     <th
                                         key={column.id}
@@ -311,7 +342,17 @@ const ShortlistTable: React.FC<{
                                             key={column.id}
                                             className={`px-3 py-2 align-middle text-gray-800 border-b border-gray-100 select-text whitespace-nowrap ${nameCell ? `sticky left-0 z-10 font-medium text-gray-900 ${stripe}` : ''}`}
                                         >
-                                            {value || <span className="text-gray-300 select-none">—</span>}
+                                            {column.kind === 'attendance' ? (
+                                                <AttendanceBox
+                                                    member={row.member}
+                                                    events={events}
+                                                    indexKey={column.source || ''}
+                                                    disabled={!canMarkAttendance}
+                                                    onToggle={onToggleAttendance}
+                                                />
+                                            ) : (
+                                                value || <span className="text-gray-300 select-none">—</span>
+                                            )}
                                         </td>
                                     );
                                 })}

@@ -114,6 +114,8 @@ ALTER TABLE public.shortlist_members ADD COLUMN IF NOT EXISTS marks JSONB NOT NU
 
 ALTER TABLE public.shortlist_members ADD COLUMN IF NOT EXISTS visible_document_ids JSONB;
 
+ALTER TABLE public.shortlist_members ADD COLUMN IF NOT EXISTS interview_attendance JSONB NOT NULL DEFAULT '{}'::jsonb;
+
 COMMENT ON COLUMN public.shortlist_members.visible_document_ids IS
 'Adjuntos que el cliente puede ver. Null: aún no hay elección y se muestran todos. Un arreglo, aunque esté vacío, es la elección del reclutador.';
 

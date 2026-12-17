@@ -14,6 +14,7 @@ import {
 } from '../lib/shortlists';
 import { openAttachment } from '../lib/openAttachment';
 import { downloadShortlistDocument, isGoogleDriveFileUrl } from '../lib/api/shortlistDocuments';
+import { interviewCardTone } from '../lib/shortlistTable';
 import { actorTone, meetingHref, sameMarkAuthor, SHORTLIST_MARKS } from '../lib/shortlistPeople';
 import type { Shortlist, ShortlistActor, ShortlistColumnKey, ShortlistDocument, ShortlistEvent, ShortlistMark, ShortlistMarkKey, ShortlistMember } from '../types';
 
@@ -36,6 +37,7 @@ export interface ShortlistBoardProps {
     onOpenProcess?: (processId: string) => void;
     onToggleMark?: (memberId: string, key: ShortlistMarkKey) => void;
     onSetVisibleDocuments?: (memberId: string, documentIds: string[]) => void;
+    onToggleAttendance?: (memberId: string, slotKey: string, attended: boolean) => void;
     viewer?: ShortlistActor;
 }
 
@@ -222,6 +224,12 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
             )}
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_680px] gap-4 items-start">
             <div className={`space-y-4 min-w-0 ${phone && phonePane !== 'board' ? 'hidden' : ''}`}>
+                {events.some(event => event.payload?.kind === 'appointment') && (
+                    <div className="flex items-center gap-3 px-1 text-[11px] text-gray-600">
+                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-yellow-500 bg-yellow-300" /> Asistió</span>
+                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-red-500 bg-red-300" /> No asistió</span>
+                    </div>
+                )}
                 <div className={phone ? '' : 'grid grid-cols-1 md:grid-cols-3 gap-3'}>
                     {SHORTLIST_COLUMNS.map(column => {
                         if (phone && phoneColumn !== column.key) return null;
@@ -249,14 +257,21 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                     {cards.length === 0 && (
                                         <p className="text-xs text-gray-400 px-1 py-6 text-center">Nadie en este paso</p>
                                     )}
-                                    {cards.map(member => (
+                                    {cards.map(member => {
+                                        const tone = interviewCardTone(member, events);
+                                        const toneClass = tone === 'attended'
+                                            ? 'bg-yellow-100 border-yellow-300 hover:border-yellow-500'
+                                            : tone === 'missed'
+                                                ? 'bg-red-100 border-red-300 hover:border-red-500'
+                                                : 'bg-white border-gray-200 hover:border-primary-300';
+                                        return (
                                         <article
                                             key={member.id}
                                             draggable={!readOnly && !phone && !closed && !busy}
                                             onDragStart={() => setDraggingId(member.id)}
                                             onDragEnd={() => setDraggingId(null)}
                                             onClick={() => setSelectedId(member.id)}
-                                            className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm cursor-pointer hover:border-primary-300"
+                                            className={`rounded-lg border p-3 shadow-sm cursor-pointer ${toneClass}`}
                                         >
                                             <div className="flex items-center justify-between gap-2">
                                                 <p className="font-medium text-gray-900 text-sm min-w-0 truncate">{memberName(member)}</p>
@@ -307,7 +322,8 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                                 </button>
                                             )}
                                         </article>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             </section>
                         );

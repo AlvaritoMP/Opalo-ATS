@@ -333,6 +333,30 @@ export const ShortlistsView: React.FC = () => {
                             }
                         })();
                     }}
+                    onToggleAttendance={(memberId, slotKey, attended) => {
+                        setRoom(current => current && ({
+                            ...current,
+                            members: current.members.map(member => {
+                                if (member.id !== memberId) return member;
+                                const next = { ...(member.interviewAttendance || {}) };
+                                if (attended) next[slotKey] = true;
+                                else delete next[slotKey];
+                                return { ...member, interviewAttendance: next };
+                            }),
+                        }));
+                        void (async () => {
+                            setBusy(true);
+                            setError('');
+                            try {
+                                await shortlistsApi.setInterviewAttendance(memberId, slotKey, attended);
+                            } catch (err) {
+                                setError(err instanceof Error ? err.message : 'No se pudo guardar la asistencia.');
+                                if (openId) await loadRoom(openId);
+                            } finally {
+                                setBusy(false);
+                            }
+                        })();
+                    }}
                 />
                 {formModal}
                 {clientPreview && (

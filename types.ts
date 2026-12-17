@@ -932,6 +932,8 @@ export interface ShortlistMember {
     marks?: ShortlistMark[];
     /** Ids de adjuntos que ve el cliente. Null: todavía no hay una elección y se muestran todos. */
     visibleDocumentIds?: string[] | null;
+    /** Asistencia por cita. La clave es el id del evento y el puesto del horario. */
+    interviewAttendance?: Record<string, boolean>;
     candidate?: ShortlistCandidateView;
 }
 

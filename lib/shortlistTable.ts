@@ -21,7 +21,7 @@ const FIXED_IDS = new Set<string>(SHORTLIST_TABLE_FIXED.map(column => column.id)
 export interface ShortlistTableColumn {
     id: string;
     label: string;
-    kind: 'fixed' | 'data' | 'agenda';
+    kind: 'fixed' | 'data' | 'agenda' | 'attendance';
     /** Nombre del dato de origen, o la fecha de la cita, cuando el encabezado visible es otro. */
     source?: string;
 }
@@ -132,22 +132,60 @@ export function agendaTableColumns(events: ShortlistEvent[]): ShortlistTableColu
     }
     return Array.from({ length: max }, (_, index) => {
         const number = index + 1;
-        return {
-            id: `agenda:${number}`,
-            label: `${number}.ª entrevista`,
-            kind: 'agenda' as const,
-            source: String(number),
-        };
-    });
+        const source = String(number);
+        return [
+            {
+                id: `agenda:${number}`,
+                label: `${number}.ª entrevista`,
+                kind: 'agenda' as const,
+                source,
+            },
+            {
+                id: `attendance:${number}`,
+                label: `Asist. ${number}`,
+                kind: 'attendance' as const,
+                source,
+            },
+        ];
+    }).flat();
 }
 
 export function agendaTableCell(member: ShortlistMember, events: ShortlistEvent[], indexKey: string): string {
-    const index = Number(indexKey) - 1;
-    if (!Number.isInteger(index) || index < 0) return '';
-    const slot = memberAppointments(member.id, events)[index];
+    const slot = interviewSlotAt(member.id, events, indexKey);
     if (!slot) return '';
     const hours = slot.start && slot.end ? `${slot.start}–${slot.end}` : slot.start;
     return [formatTableSlotDate(slot.date), hours, slot.modality].filter(Boolean).join(' ');
+}
+
+export function attendanceTableCell(member: ShortlistMember, events: ShortlistEvent[], indexKey: string): string {
+    const slot = interviewSlotAt(member.id, events, indexKey);
+    if (!slot) return '';
+    return member.interviewAttendance?.[slot.key] ? 'Sí' : 'No';
+}
+
+export function interviewSlotAt(memberId: string, events: ShortlistEvent[], indexKey: string): MemberInterviewSlot | undefined {
+    const index = Number(indexKey) - 1;
+    if (!Number.isInteger(index) || index < 0) return undefined;
+    return memberInterviewSlots(memberId, events)[index];
+}
+
+/** Amarillo si asistió a alguna cita. Rojo si ya pasó al menos una y no se marcó ninguna asistencia. */
+export function interviewCardTone(member: ShortlistMember, events: ShortlistEvent[]): 'attended' | 'missed' | null {
+    const slots = memberInterviewSlots(member.id, events);
+    if (slots.length === 0) return null;
+    const marks = member.interviewAttendance || {};
+    if (slots.some(slot => marks[slot.key])) return 'attended';
+    const today = interviewDayKey(new Date());
+    if (slots.some(slot => slot.date < today)) return 'missed';
+    return null;
+}
+
+export interface MemberInterviewSlot {
+    key: string;
+    date: string;
+    start: string;
+    end: string;
+    modality: string;
 }
 
 export function shortlistTableCell(member: ShortlistMember, column: ShortlistTableColumn): string {
@@ -259,17 +297,25 @@ function appointmentSlots(event: ShortlistEvent): { date: string; start: string;
     return parsed;
 }
 
-function memberAppointments(memberId: string, events: ShortlistEvent[]): { date: string; start: string; end: string; modality: string }[] {
-    const slots: { date: string; start: string; end: string; modality: string }[] = [];
+export function memberInterviewSlots(memberId: string, events: ShortlistEvent[]): MemberInterviewSlot[] {
+    const slots: MemberInterviewSlot[] = [];
     for (const event of events) {
         if (event.memberId !== memberId || event.payload?.kind !== 'appointment') continue;
         const modality = event.payload?.modality === 'virtual'
             ? 'Virtual'
             : event.payload?.modality === 'presencial' ? 'Presencial' : '';
-        for (const slot of appointmentSlots(event)) slots.push({ ...slot, modality });
+        appointmentSlots(event).forEach((slot, index) => {
+            slots.push({ key: `${event.id}:${index}`, ...slot, modality });
+        });
     }
-    slots.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+    slots.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.key.localeCompare(b.key));
     return slots;
+}
+
+function interviewDayKey(date: Date): string {
+    const month = `${date.getMonth() + 1}`.padStart(2, '0');
+    const day = `${date.getDate()}`.padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function formatTableSlotDate(value: string): string {

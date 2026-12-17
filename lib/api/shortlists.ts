@@ -326,6 +326,24 @@ function dbToShortlist(row: Record<string, unknown>, counts: ShortlistCounts = E
     };
 }
 
+function parseInterviewAttendance(row: Record<string, unknown>): Record<string, boolean> {
+    if (!Object.prototype.hasOwnProperty.call(row, 'interview_attendance')) return {};
+    let raw = row.interview_attendance;
+    if (typeof raw === 'string') {
+        try {
+            raw = JSON.parse(raw);
+        } catch {
+            return {};
+        }
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const marks: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (value === true && key.trim()) marks[key] = true;
+    }
+    return marks;
+}
+
 function parseVisibleDocumentIds(row: Record<string, unknown>): string[] | null {
     if (!Object.prototype.hasOwnProperty.call(row, 'visible_document_ids')) return null;
     const raw = row.visible_document_ids;
@@ -360,6 +378,7 @@ function dbToMember(row: Record<string, unknown>): ShortlistMember {
         addedAt: textOf(row.added_at),
         marks: parseShortlistMarks(row.marks),
         visibleDocumentIds: parseVisibleDocumentIds(row),
+        interviewAttendance: parseInterviewAttendance(row),
     };
 }
 
@@ -502,6 +521,7 @@ async function requireOpen(shortlistId: string): Promise<void> {
 }
 
 const MEMBER_SELECTS = [
+    `${SHORTLIST_MEMBER_COLUMNS}, marks, visible_document_ids, interview_attendance`,
     `${SHORTLIST_MEMBER_COLUMNS}, marks, visible_document_ids`,
     `${SHORTLIST_MEMBER_COLUMNS}, marks`,
     SHORTLIST_MEMBER_COLUMNS,
@@ -1103,6 +1123,23 @@ export const shortlistsApi = {
             .eq('app_name', APP_NAME);
         if (error && isMissingColumnError(error)) {
             throw new Error('Falta actualizar la sala para elegir documentos. Ejecute la migración de shortlists.');
+        }
+        if (error) throw new Error(error.message);
+    },
+
+    async setInterviewAttendance(memberId: string, slotKey: string, attended: boolean): Promise<void> {
+        const member = await readMember(memberId);
+        await requireOpen(member.shortlistId);
+        const next = { ...(member.interviewAttendance || {}) };
+        if (attended) next[slotKey] = true;
+        else delete next[slotKey];
+        const { error } = await supabase
+            .from('shortlist_members')
+            .update({ interview_attendance: next, updated_at: new Date().toISOString() })
+            .eq('id', memberId)
+            .eq('app_name', APP_NAME);
+        if (error && isMissingColumnError(error)) {
+            throw new Error('Falta actualizar la sala para guardar la asistencia. Ejecute la migración de shortlists.');
         }
         if (error) throw new Error(error.message);
     },
