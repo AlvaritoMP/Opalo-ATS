@@ -123,6 +123,26 @@ export const ShortlistsView: React.FC = () => {
         }
     };
 
+    const moveMany = async (memberIds: string[], column: ShortlistColumnKey) => {
+        if (!openId || memberIds.length === 0) return;
+        setBusy(true);
+        setError('');
+        let moveError = '';
+        try {
+            await shortlistsApi.moveMembers(memberIds, column, actor(), 'staff');
+        } catch (err) {
+            moveError = err instanceof Error ? err.message : 'No se pudo guardar.';
+            setError(moveError);
+        } finally {
+            try {
+                await loadRoom(openId);
+            } catch (err) {
+                if (!moveError) setError(err instanceof Error ? err.message : 'No se pudo actualizar la sala.');
+            }
+            setBusy(false);
+        }
+    };
+
     const removeRoom = async (item: Shortlist) => {
         if (!confirm(`¿Eliminar la sala “${item.title}”? El enlace deja de funcionar y se borra su historial. Los procesos de los candidatos no cambian.`)) return;
         setError('');
@@ -280,6 +300,7 @@ export const ShortlistsView: React.FC = () => {
                         await loadRoom(room.shortlist.id);
                     }}
                     onMove={(memberId, column: ShortlistColumnKey) => { void run(() => shortlistsApi.moveMember(memberId, column, actor(), 'staff')); }}
+                    onMoveMany={(memberIds, column: ShortlistColumnKey) => { void moveMany(memberIds, column); }}
                     onReject={(memberId, reason) => { void run(() => shortlistsApi.rejectMember(memberId, reason, actor())); }}
                     onReinstate={(memberId, note) => { void run(() => shortlistsApi.reinstateMember(memberId, note, actor())); }}
                     onComment={(memberId, body) => { void run(() => shortlistsApi.commentMember(memberId, body, actor())); }}

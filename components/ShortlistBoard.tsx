@@ -27,6 +27,7 @@ export interface ShortlistBoardProps {
     readOnly?: boolean;
     busy?: boolean;
     onMove: (memberId: string, column: ShortlistColumnKey) => void;
+    onMoveMany?: (memberIds: string[], column: ShortlistColumnKey) => void;
     onReject: (memberId: string, reason: string) => void;
     onReinstate?: (memberId: string, note: string) => void;
     onComment: (memberId: string, body: string) => void;
@@ -143,6 +144,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     readOnly,
     busy,
     onMove,
+    onMoveMany,
     onReject,
     onReinstate,
     onComment,
@@ -162,6 +164,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     const [phonePane, setPhonePane] = useState<'board' | 'comments' | 'agenda' | 'history'>('board');
     const [phoneColumn, setPhoneColumn] = useState<ShortlistColumnKey | 'rejected'>('presentacion');
     const [cardQuery, setCardQuery] = useState('');
+    const [pickedIds, setPickedIds] = useState<string[]>([]);
     const phone = useNarrowScreen();
     const closed = shortlist.status === 'closed';
     const roomComments = events.filter(event => event.eventType === 'comment' && event.payload?.scope === 'room').slice().reverse();
@@ -172,7 +175,35 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     const shownRejected = rejected.filter(member => memberMatchesSearch(member, cardNeedle));
     const attendedCount = shown.filter(member => interviewCardTone(member, events) === 'attended').length;
     const missedCount = shown.filter(member => interviewCardTone(member, events) === 'missed').length;
+    const pickedMembers = active.filter(member => pickedIds.includes(member.id));
     const selected = members.find(member => member.id === selectedId) || null;
+
+    const togglePicked = (memberId: string) => {
+        setPickedIds(current => current.includes(memberId) ? current.filter(id => id !== memberId) : [...current, memberId]);
+    };
+
+    const toggleColumnPicked = (memberIds: string[]) => {
+        setPickedIds(current => {
+            const allIn = memberIds.every(id => current.includes(id));
+            if (allIn) return current.filter(id => !memberIds.includes(id));
+            return [...current, ...memberIds.filter(id => !current.includes(id))];
+        });
+    };
+
+    const relocate = (memberIds: string[], column: ShortlistColumnKey) => {
+        if (readOnly) {
+            setDraggingId(null);
+            lockChange();
+            return;
+        }
+        if (closed || busy || memberIds.length === 0) return;
+        if (memberIds.length === 1 || !onMoveMany) {
+            memberIds.forEach(memberId => onMove(memberId, column));
+        } else {
+            onMoveMany(memberIds, column);
+        }
+        setPickedIds(current => current.filter(id => !memberIds.includes(id)));
+    };
 
     const commentsByMember = useMemo(() => {
         const map = new Map<string, ShortlistEvent[]>();
@@ -195,16 +226,18 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     };
 
     const dropOn = (column: ShortlistColumnKey) => {
+        if (!draggingId) return;
+        const sourceIds = pickedIds.includes(draggingId) ? pickedMembers.map(member => member.id) : [draggingId];
+        const movable = active
+            .filter(member => sourceIds.includes(member.id) && canMoveShortlistColumn(member.column, column, mode))
+            .map(member => member.id);
+        setDraggingId(null);
         if (readOnly) {
-            setDraggingId(null);
             lockChange();
             return;
         }
-        if (!draggingId || closed) return;
-        const member = active.find(item => item.id === draggingId);
-        setDraggingId(null);
-        if (!member || !canMoveShortlistColumn(member.column, column, mode)) return;
-        onMove(member.id, column);
+        if (closed || movable.length === 0) return;
+        relocate(movable, column);
     };
 
     return (
@@ -262,6 +295,32 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                         </div>
                     )}
                 </div>
+                {pickedMembers.length > 0 && !closed && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2">
+                        <span className="text-sm font-medium text-gray-800">{pickedMembers.length} seleccionados</span>
+                        {SHORTLIST_COLUMNS.map(column => {
+                            const moving = pickedMembers.filter(member => canMoveShortlistColumn(member.column, column.key, mode));
+                            if (moving.length === 0) return null;
+                            return (
+                                <button
+                                    key={column.key}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => relocate(moving.map(member => member.id), column.key)}
+                                    className="text-sm px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-gray-800 disabled:opacity-40"
+                                >
+                                    Mover a {column.label} ({moving.length})
+                                </button>
+                            );
+                        })}
+                        {pickedMembers.every(member => !SHORTLIST_COLUMNS.some(column => canMoveShortlistColumn(member.column, column.key, mode))) && (
+                            <span className="text-sm text-gray-600">No hay una etapa siguiente para esta selección.</span>
+                        )}
+                        <button type="button" onClick={() => setPickedIds([])} className="text-sm text-gray-600 hover:underline">
+                            Quitar selección
+                        </button>
+                    </div>
+                )}
                 <div className={phone ? '' : 'grid grid-cols-1 md:grid-cols-3 gap-3'}>
                     {SHORTLIST_COLUMNS.map(column => {
                         if (phone && phoneColumn !== column.key) return null;
@@ -278,10 +337,26 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                     dropOn(column.key);
                                 }}
                             >
-                                <header className="flex items-center justify-between mb-3 px-1">
-                                    <div>
-                                        <h3 className="text-sm font-semibold text-gray-800">{column.label}</h3>
-                                        <p className="text-xs text-gray-500">{column.hint}</p>
+                                <header className="flex items-center justify-between mb-3 px-1 gap-2">
+                                    <div className="flex items-start gap-2 min-w-0">
+                                        {!closed && cards.length > 0 && (
+                                            <input
+                                                type="checkbox"
+                                                className="mt-0.5 shrink-0"
+                                                checked={cards.every(member => pickedIds.includes(member.id))}
+                                                ref={element => {
+                                                    if (!element) return;
+                                                    const marked = cards.filter(member => pickedIds.includes(member.id)).length;
+                                                    element.indeterminate = marked > 0 && marked < cards.length;
+                                                }}
+                                                onChange={() => toggleColumnPicked(cards.map(member => member.id))}
+                                                aria-label={`Seleccionar ${column.label}`}
+                                            />
+                                        )}
+                                        <div className="min-w-0">
+                                            <h3 className="text-sm font-semibold text-gray-800">{column.label}</h3>
+                                            <p className="text-xs text-gray-500">{column.hint}</p>
+                                        </div>
                                     </div>
                                     <span className="text-xs font-semibold text-gray-600 bg-white rounded-full px-2 py-0.5">{cards.length}</span>
                                 </header>
@@ -303,10 +378,27 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                             onDragStart={() => setDraggingId(member.id)}
                                             onDragEnd={() => setDraggingId(null)}
                                             onClick={() => setSelectedId(member.id)}
-                                            className={`rounded-lg border p-3 shadow-sm cursor-pointer ${toneClass}`}
+                                            className={`rounded-lg border p-3 shadow-sm cursor-pointer ${toneClass} ${pickedIds.includes(member.id) ? 'ring-2 ring-primary-500' : ''}`}
                                         >
                                             <div className="flex items-center justify-between gap-2">
-                                                <p className="font-medium text-gray-900 text-sm min-w-0 truncate">{memberName(member)}</p>
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    {!closed && (
+                                                        <input
+                                                            type="checkbox"
+                                                            className="shrink-0"
+                                                            checked={pickedIds.includes(member.id)}
+                                                            aria-label={`Seleccionar ${memberName(member)}`}
+                                                            onMouseDown={event => event.stopPropagation()}
+                                                            onClick={event => event.stopPropagation()}
+                                                            onDragStart={event => {
+                                                                event.preventDefault();
+                                                                event.stopPropagation();
+                                                            }}
+                                                            onChange={() => togglePicked(member.id)}
+                                                        />
+                                                    )}
+                                                    <p className="font-medium text-gray-900 text-sm min-w-0 truncate">{memberName(member)}</p>
+                                                </div>
                                                 <span className="flex items-center gap-1 shrink-0">
                                                     <AppointmentBadge events={events} memberId={member.id} />
                                                     <MarkStrip marks={member.marks} align="end" />

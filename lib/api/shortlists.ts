@@ -904,6 +904,13 @@ export const shortlistsApi = {
         });
     },
 
+    async moveMembers(memberIds: string[], to: ShortlistColumnKey, actor: ShortlistActor, mode: 'staff' | 'client'): Promise<void> {
+        const unique = [...new Set(memberIds)];
+        for (const memberId of unique) {
+            await this.moveMember(memberId, to, actor, mode);
+        }
+    },
+
     async moveMember(memberId: string, to: ShortlistColumnKey, actor: ShortlistActor, mode: 'staff' | 'client'): Promise<void> {
         const member = await readMember(memberId);
         await requireOpen(member.shortlistId);

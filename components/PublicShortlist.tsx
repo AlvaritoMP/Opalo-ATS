@@ -105,6 +105,26 @@ export const PublicShortlist: React.FC = () => {
         }
     };
 
+    const moveMany = async (memberIds: string[], column: ShortlistColumnKey) => {
+        if (!room || memberIds.length === 0) return;
+        setBusy(true);
+        setError('');
+        let moveError = '';
+        try {
+            await shortlistsApi.moveMembers(memberIds, column, clientActor(room.shortlist), 'client');
+        } catch (err) {
+            moveError = err instanceof Error ? err.message : 'No se pudo guardar.';
+            setError(moveError);
+        } finally {
+            try {
+                await reload();
+            } catch (err) {
+                if (!moveError) setError(err instanceof Error ? err.message : 'No se pudo actualizar la sala.');
+            }
+            setBusy(false);
+        }
+    };
+
     if (gate === 'closed') {
         return (
             <Screen>
@@ -176,6 +196,9 @@ export const PublicShortlist: React.FC = () => {
                     busy={busy}
                     onMove={(memberId, column: ShortlistColumnKey) => {
                         void run(() => shortlistsApi.moveMember(memberId, column, clientActor(room.shortlist), 'client'));
+                    }}
+                    onMoveMany={(memberIds, column: ShortlistColumnKey) => {
+                        void moveMany(memberIds, column);
                     }}
                     onReject={(memberId, reason) => {
                         void run(() => shortlistsApi.rejectMember(memberId, reason, clientActor(room.shortlist)));
