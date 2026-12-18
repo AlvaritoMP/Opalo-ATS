@@ -61,6 +61,24 @@ function memberName(member: ShortlistMember): string {
     return member.candidate?.name || 'Candidato no disponible';
 }
 
+function foldSearch(value: string): string {
+    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function memberMatchesSearch(member: ShortlistMember, needle: string): boolean {
+    if (!needle) return true;
+    const text = foldSearch([
+        memberName(member),
+        member.sourceProcessTitle,
+        member.sourceStageName,
+        member.candidate?.city,
+        member.candidate?.district,
+        member.candidate?.phone,
+        member.candidate?.email,
+    ].filter(Boolean).join(' '));
+    return text.includes(needle);
+}
+
 function upcomingAppointment(events: ShortlistEvent[], memberId: string): { label: string } | null {
     const today = dayKey(new Date());
     let best: { date: string; start: string } | null = null;
@@ -143,13 +161,17 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
     const [lockedNote, setLockedNote] = useState('');
     const [phonePane, setPhonePane] = useState<'board' | 'comments' | 'agenda' | 'history'>('board');
     const [phoneColumn, setPhoneColumn] = useState<ShortlistColumnKey | 'rejected'>('presentacion');
+    const [cardQuery, setCardQuery] = useState('');
     const phone = useNarrowScreen();
     const closed = shortlist.status === 'closed';
     const roomComments = events.filter(event => event.eventType === 'comment' && event.payload?.scope === 'room').slice().reverse();
     const active = members.filter(member => member.status === 'active');
-    const attendedCount = active.filter(member => interviewCardTone(member, events) === 'attended').length;
-    const missedCount = active.filter(member => interviewCardTone(member, events) === 'missed').length;
     const rejected = members.filter(member => member.status === 'rejected');
+    const cardNeedle = foldSearch(cardQuery);
+    const shown = active.filter(member => memberMatchesSearch(member, cardNeedle));
+    const shownRejected = rejected.filter(member => memberMatchesSearch(member, cardNeedle));
+    const attendedCount = shown.filter(member => interviewCardTone(member, events) === 'attended').length;
+    const missedCount = shown.filter(member => interviewCardTone(member, events) === 'missed').length;
     const selected = members.find(member => member.id === selectedId) || null;
 
     const commentsByMember = useMemo(() => {
@@ -199,7 +221,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                 <div className="sticky top-0 z-20 -mx-1 px-1 py-2 bg-gray-50">
                     <div className="flex gap-1.5 overflow-x-auto">
                             {SHORTLIST_COLUMNS.map(column => {
-                                const count = active.filter(member => member.column === column.key).length;
+                                const count = shown.filter(member => member.column === column.key).length;
                                 const selectedColumn = phoneColumn === column.key;
                                 return (
                                     <button
@@ -212,13 +234,13 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                     </button>
                                 );
                             })}
-                            {rejected.length > 0 && (
+                            {shownRejected.length > 0 && (
                                 <button
                                     type="button"
                                     onClick={() => setPhoneColumn('rejected')}
                                     className={`shrink-0 px-3 py-2 rounded-full text-xs font-medium ${phoneColumn === 'rejected' ? 'bg-red-700 text-white' : 'bg-white border border-red-200 text-red-700'}`}
                                 >
-                                    Rechazados {rejected.length}
+                                    Rechazados {shownRejected.length}
                                 </button>
                             )}
                     </div>
@@ -226,16 +248,24 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
             )}
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_680px] gap-4 items-start">
             <div className={`space-y-4 min-w-0 ${phone && phonePane !== 'board' ? 'hidden' : ''}`}>
-                {events.some(event => event.payload?.kind === 'appointment') && (
-                    <div className="flex items-center gap-3 px-1 text-[11px] text-gray-600">
-                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-yellow-500 bg-yellow-300" /> Asistió {attendedCount}</span>
-                        <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-red-500 bg-red-300" /> No asistió {missedCount}</span>
-                    </div>
-                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <input
+                        value={cardQuery}
+                        onChange={event => setCardQuery(event.target.value)}
+                        placeholder="Buscar candidato"
+                        className="w-full sm:max-w-xs border border-gray-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                    />
+                    {events.some(event => event.payload?.kind === 'appointment') && (
+                        <div className="flex items-center gap-3 text-[11px] text-gray-600">
+                            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-yellow-500 bg-yellow-300" /> Asistió {attendedCount}</span>
+                            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm border border-red-500 bg-red-300" /> No asistió {missedCount}</span>
+                        </div>
+                    )}
+                </div>
                 <div className={phone ? '' : 'grid grid-cols-1 md:grid-cols-3 gap-3'}>
                     {SHORTLIST_COLUMNS.map(column => {
                         if (phone && phoneColumn !== column.key) return null;
-                        const cards = active.filter(member => member.column === column.key);
+                        const cards = shown.filter(member => member.column === column.key);
                         return (
                             <section
                                 key={column.key}
@@ -257,7 +287,7 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                                 </header>
                                 <div className="space-y-2">
                                     {cards.length === 0 && (
-                                        <p className="text-xs text-gray-400 px-1 py-6 text-center">Nadie en este paso</p>
+                                        <p className="text-xs text-gray-400 px-1 py-6 text-center">{cardNeedle ? 'Nadie coincide' : 'Nadie en este paso'}</p>
                                     )}
                                     {cards.map(member => {
                                         const tone = interviewCardTone(member, events);
@@ -332,11 +362,11 @@ export const ShortlistBoard: React.FC<ShortlistBoardProps> = ({
                     })}
                 </div>
 
-                {rejected.length > 0 && (!phone || phoneColumn === 'rejected') && (
+                {shownRejected.length > 0 && (!phone || phoneColumn === 'rejected') && (
                     <section className="bg-white border border-gray-200 rounded-xl p-4">
-                        <h3 className="text-sm font-semibold text-gray-800 mb-2">Rechazados ({rejected.length})</h3>
+                        <h3 className="text-sm font-semibold text-gray-800 mb-2">Rechazados ({shownRejected.length})</h3>
                         <ul className="space-y-2">
-                            {rejected.map(member => (
+                            {shownRejected.map(member => (
                                 <li key={member.id} className="flex items-start justify-between gap-3">
                                     <div className="min-w-0">
                                         <button type="button" onClick={() => setSelectedId(member.id)} className="text-left">
