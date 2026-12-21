@@ -23,6 +23,7 @@ import {
     formatConnectedMinutes,
     formatLimaDateLabel,
     formatWeekLabel,
+    notifyWorkControlLockRefresh,
     isHeartbeatEvent,
     isWorkControlSubject,
     limaDateKey,
@@ -41,6 +42,7 @@ import type { Process, User } from '../types';
 
 type AdminTab = 'hoy' | 'informes' | 'historial';
 type UserTab = 'semana' | 'historial';
+type ReportFilter = 'draft' | 'submitted' | 'reviewed' | 'all';
 
 function interviewsForUserWeek(
     events: { interviewerId: string; start: Date; candidateId: string }[],
@@ -158,7 +160,7 @@ const MonitoringPanel: React.FC<{
 };
 
 export const WorkControlView: React.FC = () => {
-    const { state, getLabel } = useAppState();
+    const { state, actions, getLabel } = useAppState();
     const currentUser = state.currentUser;
     const isAdmin = currentUser?.role === 'admin';
     const isSubject = isWorkControlSubject(currentUser);
@@ -170,6 +172,7 @@ export const WorkControlView: React.FC = () => {
     const [notice, setNotice] = useState<string | null>(null);
     const [adminTab, setAdminTab] = useState<AdminTab>('hoy');
     const [userTab, setUserTab] = useState<UserTab>('semana');
+    const [reportFilter, setReportFilter] = useState<ReportFilter>('draft');
     const [weekStart, setWeekStart] = useState(() => startOfLimaWeek());
     const [selectedUserId, setSelectedUserId] = useState<string>('');
     const [reports, setReports] = useState<WorkControlWeeklyReport[]>([]);
@@ -205,6 +208,8 @@ export const WorkControlView: React.FC = () => {
     const todayKey = limaDateKey();
     const currentReport = reports.find(report => report.userId === subjectUser?.id && report.weekStart === weekStart) || null;
     const previousReport = reports.find(report => report.userId === subjectUser?.id && report.weekStart === addWeek(weekStart, -1)) || null;
+    const visibleReports = reports.filter(report => reportFilter === 'all' || report.status === reportFilter);
+    const draftCount = reports.filter(report => report.status === 'draft').length;
     const locked = Boolean(currentReport && currentReport.status !== 'draft' && !isAdmin);
     const canEditForm = Boolean(subjectUser && isSubject && currentUser?.id === subjectUser.id && !locked);
 
@@ -248,6 +253,13 @@ export const WorkControlView: React.FC = () => {
     useEffect(() => {
         void load();
     }, [load]);
+
+    useEffect(() => {
+        if (state.workControlLocked && state.workControlDueWeekStart) {
+            setWeekStart(state.workControlDueWeekStart);
+            setUserTab('semana');
+        }
+    }, [state.workControlLocked, state.workControlDueWeekStart]);
 
     useEffect(() => {
         if (isAdmin && !selectedUserId && controlledUsers[0]) {
@@ -399,6 +411,10 @@ export const WorkControlView: React.FC = () => {
             });
             setNotice(submit ? 'Informe semanal enviado y almacenado.' : 'Borrador guardado.');
             await load();
+            if (submit) {
+                notifyWorkControlLockRefresh();
+                await actions.refreshWorkControlLock();
+            }
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : 'No se pudo guardar el informe.');
         } finally {
@@ -480,6 +496,12 @@ export const WorkControlView: React.FC = () => {
             )}
             {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
             {notice && <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
+            {state.workControlLocked && state.workControlDueWeekStart && (
+                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+                    Puede seguir usando el ATS solo para terminar el informe semanal de {formatWeekLabel(state.workControlDueWeekStart)}.
+                    Cuando lo envíe, volverá a tener acceso a procesos y al resto de pantallas.
+                </div>
+            )}
 
             <div className="flex-1 overflow-y-auto space-y-4 pr-1">
                 {isAdmin && (
@@ -487,7 +509,7 @@ export const WorkControlView: React.FC = () => {
                         {([
                             ['hoy', 'Control diario'],
                             ['informes', 'Informe semanal'],
-                            ['historial', 'Informes almacenados'],
+                            ['historial', draftCount > 0 ? `Informes (${draftCount} en construcción)` : 'Informes'],
                         ] as [AdminTab, string][]).map(([id, label]) => (
                             <button
                                 key={id}
@@ -501,7 +523,7 @@ export const WorkControlView: React.FC = () => {
                     </div>
                 )}
 
-                {!isAdmin && (
+                {!isAdmin && !state.workControlLocked && (
                     <div className="flex flex-wrap gap-2">
                         {([
                             ['semana', 'Mi semana'],
@@ -565,7 +587,7 @@ export const WorkControlView: React.FC = () => {
                                                                 setAdminTab('informes');
                                                             }}
                                                         >
-                                                            Ver seguimiento
+                                                            {report?.status === 'draft' ? 'Ver borrador' : 'Ver seguimiento'}
                                                         </button>
                                                     </td>
                                                 </tr>
@@ -600,6 +622,7 @@ export const WorkControlView: React.FC = () => {
                                 <input
                                     type="date"
                                     value={weekStart}
+                                    disabled={state.workControlLocked}
                                     onChange={event => setWeekStart(startOfLimaWeek(event.target.value))}
                                     className="mt-1 block px-3 py-2 border border-gray-300 rounded-lg"
                                 />
@@ -608,12 +631,24 @@ export const WorkControlView: React.FC = () => {
                                 {formatWeekLabel(weekStart)} · <StatusBadge status={currentReport?.status || 'missing'} />
                             </div>
                         </div>
+                        {isAdmin && currentReport?.status === 'draft' && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                                Este informe está en construcción. La persona ya guardó un borrador
+                                {currentReport.updatedAt ? ` el ${formatActivityDateTime(currentReport.updatedAt)}` : ''},
+                                pero todavía no lo ha enviado. Puede leer lo que lleva escrito.
+                            </div>
+                        )}
+                        {isAdmin && !currentReport && subjectUser && (
+                            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                                {subjectUser.name} todavía no ha empezado el informe de esta semana.
+                            </div>
+                        )}
 
                         {!subjectUser ? (
                             <p className="text-sm text-gray-500">No hay usuarios con control reforzado.</p>
                         ) : (
                             <>
-                                {isSubject && currentUser.id === subjectUser.id && (
+                                {isSubject && currentUser.id === subjectUser.id && !state.workControlLocked && (
                                     <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
                                         <div className="flex items-center gap-2">
                                             <Clock className="w-4 h-4 text-gray-600" />
@@ -888,8 +923,29 @@ export const WorkControlView: React.FC = () => {
 
                 {((isAdmin && adminTab === 'historial') || (!isAdmin && userTab === 'historial')) && (
                     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                        <div className="px-4 py-3 border-b border-gray-100">
-                            <h2 className="text-sm font-semibold text-gray-800">Informes almacenados</h2>
+                        <div className="px-4 py-3 border-b border-gray-100 space-y-3">
+                            <h2 className="text-sm font-semibold text-gray-800">
+                                {isAdmin ? 'Informes en construcción y almacenados' : 'Informes almacenados'}
+                            </h2>
+                            {isAdmin && (
+                                <div className="flex flex-wrap gap-2">
+                                    {([
+                                        ['draft', 'En construcción'],
+                                        ['submitted', 'Enviados'],
+                                        ['reviewed', 'Revisados'],
+                                        ['all', 'Todos'],
+                                    ] as [ReportFilter, string][]).map(([id, label]) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            onClick={() => setReportFilter(id)}
+                                            className={`px-3 py-1.5 text-sm rounded-lg border ${reportFilter === id ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-gray-700 border-gray-300'}`}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                         <div className="overflow-x-auto">
                             <table className="min-w-full text-sm">
@@ -900,21 +956,27 @@ export const WorkControlView: React.FC = () => {
                                         <th className="px-3 py-2 font-medium">Estado</th>
                                         <th className="px-3 py-2 font-medium">Meta / cumplidas</th>
                                         <th className="px-3 py-2 font-medium">Conexión</th>
+                                        <th className="px-3 py-2 font-medium">Último guardado</th>
                                         <th className="px-3 py-2 font-medium">Consulta</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {reports.length === 0 ? (
+                                    {(isAdmin ? visibleReports : reports).length === 0 ? (
                                         <tr>
-                                            <td colSpan={6} className="px-3 py-6 text-slate-500">Todavía no hay informes almacenados.</td>
+                                            <td colSpan={7} className="px-3 py-6 text-slate-500">
+                                                {isAdmin && reportFilter === 'draft'
+                                                    ? 'No hay informes en construcción. Cuando alguien pulse Guardar borrador, aparecerá aquí.'
+                                                    : 'Todavía no hay informes en esta lista.'}
+                                            </td>
                                         </tr>
-                                    ) : reports.map(report => (
+                                    ) : (isAdmin ? visibleReports : reports).map(report => (
                                         <tr key={report.id} className="border-t border-slate-100">
                                             <td className="px-3 py-2">{formatWeekLabel(report.weekStart)}</td>
                                             <td className="px-3 py-2">{report.userName}</td>
                                             <td className="px-3 py-2"><StatusBadge status={report.status} /></td>
                                             <td className="px-3 py-2">{report.interviewGoal ?? '—'} / {report.interviewsDone ?? '—'}</td>
                                             <td className="px-3 py-2">{formatConnectedMinutes(report.monitoringSnapshot.totalConnectedMinutes)}</td>
+                                            <td className="px-3 py-2">{formatActivityDateTime(report.updatedAt)}</td>
                                             <td className="px-3 py-2">
                                                 <button
                                                     type="button"
@@ -927,7 +989,7 @@ export const WorkControlView: React.FC = () => {
                                                     }}
                                                 >
                                                     <Eye className="w-4 h-4" />
-                                                    Abrir
+                                                    {report.status === 'draft' ? 'Ver borrador' : 'Abrir'}
                                                 </button>
                                             </td>
                                         </tr>

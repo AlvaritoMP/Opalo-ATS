@@ -60,7 +60,15 @@ import { MessagingBar } from './components/MessagingBar';
 import { UserAlertsPanel } from './components/UserAlertsPanel';
 import { AppHelpManual, helpSectionIdForView } from './components/AppHelpManual';
 import { LayoutDashboard, Briefcase, FileText, Settings as SettingsIcon, Users as UsersIcon, ChevronsLeft, ChevronsRight, BarChart2, Calendar, CalendarDays, LogOut, X, Archive, RefreshCw, Menu, Grid3x3, Send, Brain, Activity, CircleHelp, Presentation, ClipboardList } from 'lucide-react';
-import { WORK_CONTROL_HEARTBEAT_MS } from './lib/workControl';
+import { workControlApi } from './lib/api/workControl';
+import {
+    WORK_CONTROL_HEARTBEAT_MS,
+    WORK_CONTROL_LOCK_EVENT,
+    dueWeeklyReportWeekStart,
+    formatWeekLabel,
+    isWeeklyReportComplete,
+    shouldLockForMissingWeeklyReport,
+} from './lib/workControl';
 import { CandidateComparator } from './components/CandidateComparator';
 
 
@@ -89,6 +97,9 @@ interface AppState {
     toasts: Array<{ id: string; message: string; type: 'success' | 'error' | 'loading' | 'info'; duration?: number }>;
     /** Proceso específico abierto en modo tabla embebida (layout pantalla completa) */
     processEmbeddedTableActive: boolean;
+    /** El informe semanal vencido no está enviado: solo puede completar Control de gestión. */
+    workControlLocked: boolean;
+    workControlDueWeekStart: string | null;
 }
 
 interface AppActions {
@@ -139,6 +150,7 @@ interface AppActions {
     setProcessEmbeddedTableActive: (active: boolean) => void;
     /** Actualiza candidatos en memoria sin llamar a la API (p. ej. tras editar en tabla embebida). */
     patchCandidatesLocal: (patches: Array<{ id: string; patch: Partial<Candidate> }>) => void;
+    refreshWorkControlLock: () => Promise<void>;
 }
 
 interface AppContextType {
@@ -459,7 +471,11 @@ const Sidebar: React.FC = () => {
     if (!state.currentUser) return null;
     
     const visibleSections = getVisibleSections(state.currentUser);
-    const canSeeSection = (section: Section) => visibleSections.includes(section);
+    const locked = state.workControlLocked;
+    const canSeeSection = (section: Section) => {
+        if (locked) return section === 'work-control';
+        return visibleSections.includes(section);
+    };
 
     return (
         <>
@@ -544,7 +560,7 @@ const Sidebar: React.FC = () => {
                     {canSeeSection('settings') && <NavItem icon={SettingsIcon} label={getLabel('sidebar_settings', 'Configuración')} view="settings" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
                 </div>
                 <div className="p-2 border-t">
-                    <button
+                    {!locked && <button
                         onClick={async () => {
                             const refreshToastId = actions.showToast('Actualizando datos...', 'loading', 0);
                             try {
@@ -571,7 +587,7 @@ const Sidebar: React.FC = () => {
                     >
                         <RefreshCw className={`w-5 h-5 ${isCollapsed ? '' : 'mr-3'}`} />
                         {!isCollapsed && 'Actualizar'}
-                    </button>
+                    </button>}
                 </div>
                  <div className="p-2 border-t">
                     <div className="flex items-center">
@@ -580,7 +596,7 @@ const Sidebar: React.FC = () => {
                             <p className="text-xs text-gray-500 capitalize">{state.currentUser.role}</p>
                         </div>
                         <div className={`flex items-center ${isCollapsed ? 'flex-col gap-1 w-full' : 'gap-1 ml-auto'}`}>
-                            <div className="relative">
+                            {!locked && <div className="relative">
                                 <UserAlertsPanel
                                     currentUser={state.currentUser}
                                     processes={state.processes}
@@ -596,7 +612,7 @@ const Sidebar: React.FC = () => {
                                         }
                                     }}
                                 />
-                            </div>
+                            </div>}
                             <button 
                                 onClick={() => actions.logout()} 
                                 className="p-2 rounded-md hover:bg-red-100 hover:text-red-600 text-gray-500 transition-colors"
@@ -665,6 +681,8 @@ const App: React.FC = () => {
         loading: true,
         toasts: [],
         processEmbeddedTableActive: false,
+        workControlLocked: false,
+        workControlDueWeekStart: null,
     });
 
     // Referencia para evitar mostrar el mensaje de CORS repetidamente
@@ -1033,6 +1051,10 @@ const App: React.FC = () => {
             void revokeMm.finally(finish);
         },
         setView: (type, payload) => {
+            if (stateRef.current.workControlLocked && type !== 'work-control') {
+                type = 'work-control';
+                payload = undefined;
+            }
             if (type !== 'dashboard' && type !== 'intelligence') {
                 dashboardAbortRef.current?.abort();
             }
@@ -2355,7 +2377,87 @@ const App: React.FC = () => {
                 }),
             }));
         },
+        refreshWorkControlLock: async () => {
+            window.dispatchEvent(new Event(WORK_CONTROL_LOCK_EVENT));
+        },
     }), [state.currentUser, state.users, state.processes]);
+
+    useEffect(() => {
+        const user = state.currentUser;
+        if (!user) {
+            setState(s => (s.workControlLocked || s.workControlDueWeekStart)
+                ? { ...s, workControlLocked: false, workControlDueWeekStart: null }
+                : s);
+            return;
+        }
+
+        let cancelled = false;
+        const checkLock = async () => {
+            if (!shouldLockForMissingWeeklyReport(user)) {
+                if (!cancelled) {
+                    setState(s => (s.workControlLocked || s.workControlDueWeekStart)
+                        ? { ...s, workControlLocked: false, workControlDueWeekStart: null }
+                        : s);
+                }
+                return;
+            }
+            const dueWeek = dueWeeklyReportWeekStart();
+            if (!dueWeek) {
+                if (!cancelled) {
+                    setState(s => (s.workControlLocked || s.workControlDueWeekStart)
+                        ? { ...s, workControlLocked: false, workControlDueWeekStart: null }
+                        : s);
+                }
+                return;
+            }
+            try {
+                const available = await workControlApi.isAvailable();
+                if (!available) {
+                    if (!cancelled) {
+                        setState(s => (s.workControlLocked || s.workControlDueWeekStart)
+                            ? { ...s, workControlLocked: false, workControlDueWeekStart: null }
+                            : s);
+                    }
+                    return;
+                }
+                const report = await workControlApi.getReport(user.id, dueWeek);
+                const locked = !isWeeklyReportComplete(report);
+                if (cancelled) return;
+                setState(s => {
+                    const nextView = locked ? { type: 'work-control' } : s.view;
+                    if (
+                        s.workControlLocked === locked
+                        && s.workControlDueWeekStart === dueWeek
+                        && (!locked || s.view.type === 'work-control')
+                    ) {
+                        return s;
+                    }
+                    return {
+                        ...s,
+                        workControlLocked: locked,
+                        workControlDueWeekStart: dueWeek,
+                        view: nextView,
+                    };
+                });
+            } catch {
+                /* Si no se puede verificar, no se bloquea por un fallo de red. */
+            }
+        };
+
+        void checkLock();
+        const intervalId = window.setInterval(() => {
+            void checkLock();
+        }, 60_000);
+        const onRefresh = () => {
+            void checkLock();
+        };
+        window.addEventListener(WORK_CONTROL_LOCK_EVENT, onRefresh);
+        return () => {
+            cancelled = true;
+            window.clearInterval(intervalId);
+            window.removeEventListener(WORK_CONTROL_LOCK_EVENT, onRefresh);
+        };
+    }, [state.currentUser?.id, state.currentUser?.requiresWorkControl, state.currentUser?.role]);
 
     // Cerrar sesión tras 1 hora sin actividad (clics, teclas, scroll)
     useEffect(() => {
@@ -2445,12 +2547,16 @@ const App: React.FC = () => {
     };
 
     const visibleSections = state.currentUser ? getVisibleSections(state.currentUser) : [];
-    const canSeeBulkProcesses = visibleSections.includes('bulk-processes');
-    const isBulkProcessesView = state.view.type === 'bulk-processes';
+    const canSeeBulkProcesses = visibleSections.includes('bulk-processes') && !state.workControlLocked;
+    const isBulkProcessesView = state.view.type === 'bulk-processes' && !state.workControlLocked;
     const needsFixedViewport = isBulkProcessesView || state.processEmbeddedTableActive;
     
     const renderView = () => {
         // Verificar si el usuario tiene acceso a la sección actual
+        if (state.workControlLocked) {
+            return <WorkControlView />;
+        }
+
         if (state.currentUser) {
             const visibleSections = getVisibleSections(state.currentUser);
             const viewSectionMap: Record<string, Section> = {
@@ -2549,6 +2655,7 @@ const App: React.FC = () => {
                     )}
                 </div>
                 <ToastContainer toasts={state.toasts || []} onClose={(id) => hideToastHelper(id)} />
+                {!state.workControlLocked && (
                 <MessagingBar
                     currentUser={state.currentUser}
                     users={state.users}
@@ -2559,6 +2666,7 @@ const App: React.FC = () => {
                         showToastHelper(message, 'error', 6000);
                     }}
                 />
+                )}
             </div>
         </AppContext.Provider>
     );

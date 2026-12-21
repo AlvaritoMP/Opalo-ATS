@@ -7,6 +7,9 @@ import { filterProcessesForUser } from './demoProcessAccess';
 export const WORK_CONTROL_TIMEZONE = 'America/Lima';
 export const WORK_CONTROL_HEARTBEAT_MS = 10 * 60 * 1000;
 export const WORK_CONTROL_MIN_SESSION_MS = 60 * 1000;
+/** Primera semana cuyo informe debe estar enviado antes del lunes siguiente. */
+export const WORK_CONTROL_FIRST_OBLIGATED_WEEK = '2026-12-21';
+export const WORK_CONTROL_LOCK_EVENT = 'opalo-work-control-lock-refresh';
 
 export type WorkControlReportStatus = 'draft' | 'submitted' | 'reviewed';
 
@@ -97,6 +100,31 @@ export function startOfLimaWeek(dateKey = limaDateKey()): string {
     const weekday = limaWeekday(dateKey);
     const diff = weekday === 0 ? -6 : 1 - weekday;
     return addLimaDays(dateKey, diff);
+}
+
+export function previousLimaWeekStart(dateKey = limaDateKey()): string {
+    return addLimaDays(startOfLimaWeek(dateKey), -7);
+}
+
+/** Semana cuyo informe ya venció: la anterior, desde el lunes 00:00 de Lima. */
+export function dueWeeklyReportWeekStart(dateKey = limaDateKey()): string | null {
+    const previous = previousLimaWeekStart(dateKey);
+    if (previous < WORK_CONTROL_FIRST_OBLIGATED_WEEK) return null;
+    return previous;
+}
+
+export function isWeeklyReportComplete(report: { status?: string } | null | undefined): boolean {
+    return report?.status === 'submitted' || report?.status === 'reviewed';
+}
+
+export function shouldLockForMissingWeeklyReport(user: User | null | undefined): boolean {
+    if (!user || user.role === 'admin') return false;
+    return user.requiresWorkControl === true;
+}
+
+export function notifyWorkControlLockRefresh(): void {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new Event(WORK_CONTROL_LOCK_EVENT));
 }
 
 export function endOfLimaWeek(weekStart: string): string {

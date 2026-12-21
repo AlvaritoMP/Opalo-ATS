@@ -2,7 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { useAppState } from '../App';
 import { workControlApi } from '../lib/api/workControl';
-import { isWorkControlSubject, limaDateKey, startOfLimaWeek } from '../lib/workControl';
+import {
+    dueWeeklyReportWeekStart,
+    formatWeekLabel,
+    isWeeklyReportComplete,
+    isWorkControlSubject,
+    limaDateKey,
+    limaWeekday,
+    startOfLimaWeek,
+} from '../lib/workControl';
 
 export const WorkControlBanner: React.FC = () => {
     const { state, actions } = useAppState();
@@ -10,26 +18,35 @@ export const WorkControlBanner: React.FC = () => {
     const [message, setMessage] = useState<string | null>(null);
 
     useEffect(() => {
-        if (!user || !isWorkControlSubject(user)) {
+        if (!user || !isWorkControlSubject(user) || user.role === 'admin') {
             setMessage(null);
             return;
         }
         let cancelled = false;
         const today = limaDateKey();
         const weekStart = startOfLimaWeek(today);
+        const dueWeek = dueWeeklyReportWeekStart(today);
+        const isSunday = limaWeekday(today) === 0;
         void Promise.all([
             workControlApi.getReport(user.id, weekStart),
+            dueWeek ? workControlApi.getReport(user.id, dueWeek) : Promise.resolve(null),
             workControlApi.listPulses({ userId: user.id, fromDate: today, toDate: today }),
-        ]).then(([report, pulses]) => {
+        ]).then(([currentReport, dueReport, pulses]) => {
             if (cancelled) return;
+            if (dueWeek && !isWeeklyReportComplete(dueReport)) {
+                setMessage(`Debe terminar el informe semanal de ${formatWeekLabel(dueWeek)}. Mientras tanto puede usar el ATS solo para completar ese informe.`);
+                return;
+            }
             const missingPulse = pulses.length === 0;
-            const missingReport = !report || report.status === 'draft';
-            if (missingPulse && missingReport) {
-                setMessage('Hoy falta su pulso diario y el informe semanal sigue pendiente. El sistema ya registra su conexión y actividades.');
+            const missingCurrent = !isWeeklyReportComplete(currentReport);
+            if (isSunday && missingCurrent) {
+                setMessage('El informe semanal debe quedar enviado antes del lunes. Si se pasa esa fecha, podrá entrar al ATS solo para terminarlo.');
+            } else if (missingPulse && missingCurrent) {
+                setMessage('Hoy falta su pulso diario. El informe de esta semana debe quedar enviado antes del lunes.');
             } else if (missingPulse) {
                 setMessage('Falta el pulso diario de hoy. Toma uno o dos minutos en Control de gestión.');
-            } else if (missingReport) {
-                setMessage('El informe semanal de gestión sigue pendiente. Ábralo en Control de gestión.');
+            } else if (missingCurrent) {
+                setMessage('El informe de esta semana debe quedar enviado antes del lunes. Si se pasa esa fecha, el ATS quedará disponible solo para terminarlo.');
             } else {
                 setMessage(null);
             }

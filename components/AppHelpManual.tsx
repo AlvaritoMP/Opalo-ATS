@@ -84,7 +84,7 @@ const FLOW_SECTIONS: HelpSection[] = [
                         ['Calificar el informe', 'Tabla del proceso', 'Informe psico. o Eval. masiva. Notas, idoneidad y conclusiones.'],
                         ['Mostrar finalistas al cliente', 'Shortlists y la ficha', 'Nueva sala (nombre y DNI). Luego Presentar en shortlist desde la ficha.'],
                         ['Ver cómo va la operación', 'Panel e Inteligencia', 'Filtros de arriba. Esas pantallas no editan fichas.'],
-                        ['Rendir el trabajo remoto', 'Control de gestión', 'Pulso diario e informe semanal. El sistema muestra conexión y actividades.'],
+                        ['Rendir el trabajo remoto', 'Control de gestión', 'Pulso diario e informe semanal. El informe debe enviarse antes del lunes. Si se pasa esa fecha, el ATS queda solo para terminarlo.'],
                     ]}
                 />
                 <H3>Orden de trabajo</H3>
@@ -504,7 +504,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
     {
         id: 'panel',
         title: 'Panel',
-        keywords: 'panel dashboard indicadores contactología registros citas contratados filtros actualizar',
+        keywords: 'panel dashboard indicadores contactología registros citas contratados filtros actualizar informe semanal pulso remoto',
         body: (
             <>
                 <H3>Qué hace</H3>
@@ -535,6 +535,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                     'Formulario cuenta postulaciones Tally por la hora de la primera postulación. Manual (ATS) cuenta altas hechas por el equipo.',
                     'El tiempo al primer contacto mide desde el alta hasta el primer intento hecho con el botón de contacto. Cambiar el estado a mano no cuenta como intento.',
                     'Contratados salen de la etapa de contratación o de la lista de contratados del proceso.',
+                    'Si la persona tiene control de gestión reforzado, arriba puede aparecer un aviso de pulso diario o de informe semanal. Ese aviso lleva a Control de gestión. El detalle del plazo y del llenado está en la ayuda de esa pantalla.',
                 ]} />
             </>
         ),
@@ -818,61 +819,99 @@ const SCREEN_SECTIONS: HelpSection[] = [
     {
         id: 'control-gestion',
         title: 'Control de gestión',
-        keywords: 'control gestión remoto informe semanal pulso diario conexión carmen quincho monitoreo reporte',
+        keywords: 'control gestión remoto informe semanal pulso diario conexión monitoreo reporte lunes plazo bloqueo borrador enviar carmen quincho',
         body: (
             <>
                 <H3>Qué hace</H3>
                 <P>
-                    Sirve para seguir de cerca a quien requiere más control, por ejemplo trabajo remoto. El informe semanal viene prediseñado: carga los procesos vigentes y pide avance, plan, presentación de finalistas, coordinaciones con el cliente, posiciones cubiertas, meta de entrevistas y plan de la semana siguiente. El pulso diario es corto. El sistema muestra el tiempo de conexión y el historial de actividades para que la persona coteje su reporte con lo que ya quedó registrado.
+                    Sirve para seguir de cerca a quien requiere más control, por ejemplo trabajo remoto. Hay dos ritmos. El diario es corto: el sistema registra conexión y actividades, y la persona deja un pulso. El semanal es el informe prediseñado: carga los procesos vigentes y pide avance, plan, presentación de finalistas, coordinaciones con el cliente, posiciones cubiertas, meta de entrevistas y plan de la semana siguiente. La persona ve los mismos datos de conexión y el mismo historial que ve la administración, para cotejar lo que escribe con lo que el ATS ya guardó.
                 </P>
                 <H3>Quién lo usa</H3>
                 <Ul items={[
                     'El administrador marca en Usuarios a quien requiere control reforzado. Esa persona ve Control de gestión en el menú.',
-                    'El administrador ve el control diario, revisa informes y consulta el archivo.',
-                    'La persona con control reforzado llena su pulso, su informe y ve los mismos datos de conexión que ve la administración.',
+                    'El administrador entra a Control diario, revisa el informe semanal y consulta los informes. Puede ver también los que están en construcción, es decir los borradores que la persona ya guardó y todavía no envió. No queda limitado por el plazo del lunes.',
+                    'La persona con control reforzado llena su pulso y su informe. Ve su tiempo de conexión por día y su historial de actividades.',
+                    'Quien no tiene esa marca no ve esta pantalla.',
+                ]} />
+                <H3>Cómo activarlo</H3>
+                <Ol items={[
+                    'En Usuarios, edite a la persona y marque Requiere control de gestión reforzado. Guarde.',
+                    'La próxima vez que esa persona entre, verá Control de gestión en el menú y, en el Panel, avisos si falta el pulso o el informe.',
+                    'Si Planeamiento ya la asignó a procesos esa semana, el informe usa esos procesos. Si no hay asignación, usa los procesos vigentes que ella puede ver.',
                 ]} />
                 <H3>Control diario</H3>
                 <Ol items={[
                     'El tiempo de conexión y las actividades se calculan solos con ingresos, permanencia y acciones en el ATS. No hay que escribirlos.',
                     'El pulso diario toma uno o dos minutos: marque los procesos del día y deje una o dos líneas de lo avanzado. Guardar pulso de hoy lo deja registrado. Puede corregirlo el mismo día.',
-                    'En el Panel aparece un aviso si falta el pulso o el informe de la semana.',
-                    'En Control diario el administrador ve, por cada persona marcada, si ya dejó el pulso y en qué estado está el informe semanal.',
+                    'El pulso no reemplaza el informe semanal. Sirve para el seguimiento de cada día.',
+                    'En el Panel aparece un aviso si falta el pulso de hoy o si el informe de la semana sigue pendiente.',
+                    'En Control diario el administrador ve, por cada persona marcada, la conexión de hoy, las actividades, si ya dejó el pulso y en qué estado está el informe de la semana.',
+                ]} />
+                <H3>Plazo del informe semanal</H3>
+                <P>
+                    La semana va de lunes a domingo, hora de Lima. El informe de esa semana debe quedar enviado antes de que empiece el lunes siguiente. Guardar borrador no cumple el plazo. Solo cuenta Enviar informe.
+                </P>
+                <Ol items={[
+                    'De lunes a sábado el ATS funciona con normalidad. El Panel recuerda que el informe debe enviarse antes del lunes.',
+                    'El domingo el aviso indica que, si se pasa esa fecha, podrá entrar al ATS solo para terminar el informe.',
+                    'Si llega el lunes y el informe de la semana anterior no está enviado, la persona sí inicia sesión. El ATS queda abierto únicamente para terminar ese informe.',
+                    'En ese momento el menú deja Control de gestión, Ayuda y cerrar sesión. No puede entrar a procesos, masivos, candidatos, calendario ni al resto de pantallas, y no usa la mensajería.',
+                    'Control de gestión abre sola la semana vencida. Ahí puede guardar borrador, completar los campos y pulsar Enviar informe.',
+                    'Cuando el informe queda enviado, recupera el acceso a procesos y al resto del ATS.',
+                    'Si un administrador devuelve ese informe a borrador después del lunes, el acceso vuelve a quedar limitado hasta que la persona lo reenvíe.',
                 ]} />
                 <H3>Cómo llenar el informe semanal</H3>
                 <Ol items={[
-                    'Abra Control de gestión y elija la semana. El lunes es el inicio.',
-                    'Lea primero el bloque de seguimiento: conexión por día, actividades y entrevistas del calendario. Esos números son los que la administración también ve.',
+                    'Abra Control de gestión. Si el plazo ya venció, la semana vencida aparece fija y no se puede cambiar.',
+                    'Lea primero el bloque de seguimiento: conexión por día, primera y última actividad, cantidad de acciones, pulso diario, entrevistas del calendario e historial. Esos números son los que la administración también ve. Úselos para cotejar el reporte.',
                     'En cada proceso vigente escriba el avance logrado, el plan, las coordinaciones con el cliente y la fecha en que planea presentar finalistas. Ajuste posiciones cubiertas y entrevistas de ese proceso si el dato precargado no alcanza.',
                     'Si un proceso no se movió, marque Sin movimiento esta semana. Así no tiene que inventar un avance.',
                     'Indique la meta de entrevistas de la semana y cuántas se cumplieron. El calendario muestra un conteo de apoyo.',
-                    'Si la semana anterior tenía meta, detalle el cumplimiento.',
+                    'Si la semana anterior tenía meta, detalle el cumplimiento de esa meta.',
                     'Escriba el plan de la siguiente semana. El comentario general es opcional.',
-                    'Guardar borrador deja el informe a medias. Enviar informe lo cierra y lo almacena. Después solo un administrador puede devolverlo a borrador.',
+                    'Guardar borrador deja el informe a medias y no levanta el límite de acceso. Enviar informe lo cierra, lo almacena y, si había plazo vencido, vuelve a abrir el ATS.',
+                    'Después de enviado, solo un administrador puede devolverlo a borrador para una corrección.',
                 ]} />
                 <H3>Campos del informe</H3>
                 <Table
                     headers={['Campo', 'Qué escribir', 'Qué hace']}
                     rows={[
-                        ['Avance logrado', 'Qué se hizo en ese proceso durante la semana.', 'Queda como el estado real del proceso, no como una lista de tareas sueltas.'],
+                        ['Sin movimiento esta semana', 'Márquelo solo si ese proceso no se trabajó.', 'Libera avance, plan y coordinación de ese proceso. El resto del informe sigue siendo obligatorio.'],
+                        ['Avance logrado', 'Qué se hizo en ese proceso durante la semana.', 'Queda como el estado real del proceso.'],
                         ['Plan del proceso', 'Qué sigue y en qué orden.', 'Sirve para contrastar con el avance de la semana siguiente.'],
                         ['Coordinaciones con el cliente', 'Llamadas, correos, acuerdos o que no hubo contacto.', 'Deja rastro de la relación con el cliente en cada proceso.'],
                         ['Presentación de finalistas', 'La fecha prevista.', 'Marca cuándo se piensa mostrar la terna o shortlist.'],
-                        ['Posiciones cubiertas', 'Cuántas vacantes de ese proceso ya se cubrieron.', 'El sistema precarga las contrataciones registradas al cerrar o cubrir.'],
-                        ['Meta de entrevistas', 'Cuántas entrevistas se propone lograr.', 'La semana siguiente se pide el cumplimiento de esa meta.'],
+                        ['Posiciones cubiertas', 'Cuántas vacantes de ese proceso ya se cubrieron.', 'El sistema precarga las contrataciones registradas.'],
+                        ['Entrevistas de este proceso', 'Cuántas entrevistas hubo en esa vacante.', 'El calendario precarga un conteo de apoyo.'],
+                        ['Meta de entrevistas', 'Cuántas entrevistas se propone lograr en la semana.', 'La semana siguiente se pide el cumplimiento de esa meta.'],
+                        ['Entrevistas cumplidas', 'Cuántas se hicieron de verdad.', 'Se compara con la meta y con el calendario.'],
+                        ['Cumplimiento de la meta anterior', 'Si se llegó o no a la meta de la semana previa, y por qué.', 'Cierra el compromiso de la semana pasada.'],
                         ['Plan de la siguiente semana', 'Prioridades, presentaciones y coordinaciones previstas.', 'Es el compromiso con el que se abre la semana que viene.'],
+                        ['Comentario general', 'Algo que no cabe en un proceso.', 'Es opcional. No reemplaza los campos de cada proceso.'],
                     ]}
                 />
-                <H3>Consulta y revisión</H3>
+                <H3>Qué ve la persona sobre el seguimiento</H3>
                 <Ul items={[
-                    'Informes almacenados guarda cada semana enviada. Abrir muestra el texto, la conexión y las actividades de esa semana.',
+                    'Tiempo de conexión por día: primera conexión, última actividad, horas y minutos, y cantidad de actividades.',
+                    'Historial de la semana: qué hizo en el ATS, con fecha y hora.',
+                    'Entrevistas que el calendario ya tiene a su nombre.',
+                    'Esos datos no se escriben a mano. El informe guarda una foto de ellos al enviarlo, para que la consulta posterior no cambie.',
+                    'La persona sabe que la administración ve el mismo registro. El informe se coteja con esa evidencia.',
+                ]} />
+                <H3>Consulta y revisión</H3>
+                <Ol items={[
+                    'El administrador abre Control de gestión y entra a Informes. El filtro En construcción muestra los borradores: informes que la persona empezó y guardó, pero todavía no envió.',
+                    'En construcción aparece solo si alguien pulsó Guardar borrador. Si la persona aún no guardó nada, en Control diario el estado sale Pendiente y al abrir esa semana se indica que todavía no empezó.',
+                    'Ver borrador o Abrir muestra lo que lleva escrito, la conexión y las actividades de esa semana. El administrador lee el borrador; no lo completa por la persona.',
+                    'Enviados y Revisados son los informes ya terminados. Todos junta borradores y enviados.',
                     'El administrador puede marcar Revisado y dejar una nota, o devolver el informe a borrador si falta algo.',
-                    'La ayuda de esta pantalla describe el llenado completo. El botón Ayuda del menú abre esta misma sección cuando está en Control de gestión.',
+                    'El botón Ayuda del menú, o el de esta pantalla, abre esta explicación. Úsela cuando haya duda sobre el llenado o el plazo del lunes.',
                 ]} />
                 <H3>Cómo lo hace</H3>
                 <Ul items={[
                     'Los procesos vigentes salen de los que la persona puede ver. Si Planeamiento la asignó a algunos esa semana, el informe usa esos.',
                     'La conexión se arma con el primer y el último movimiento del día, y con la permanencia mientras la sesión sigue activa. Un hueco largo abre otro tramo.',
-                    'El informe guarda una foto de esa conexión al enviarlo, para que la consulta posterior no cambie.',
+                    'El plazo se mide al inicio del lunes, hora de Lima. El sistema busca el informe de la semana que acaba de cerrar. Si no está enviado ni revisado, limita el ATS a terminar ese informe.',
                     'Nada de esto mueve candidatos ni cambia etapas. Solo registra la gestión.',
                 ]} />
             </>
@@ -905,7 +944,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
     {
         id: 'usuarios',
         title: 'Usuarios',
-        keywords: 'usuarios rol admin reclutador cliente visor mattermost secciones permisos',
+        keywords: 'usuarios rol admin reclutador cliente visor mattermost secciones permisos control gestión remoto informe semanal',
         body: (
             <>
                 <H3>Qué hace</H3>
@@ -923,7 +962,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                         ['Rol', 'Admin (Edición), Recruiter (Consultor), Client (Cliente) o Viewer (Consulta).', 'Al cambiarlo, permisos y secciones vuelven a los de ese rol, salvo que después los personalice.'],
                         ['Permisos', 'Déjelos por defecto o marque acciones concretas.', 'El texto indica si se usan los del rol. Una lista propia manda sobre el rol.'],
                         ['Secciones visibles', 'Las pantallas del menú que esa persona verá.', 'Actividad sigue siendo solo de administrador. Planeamiento se conserva para administrador y reclutador.'],
-                        ['Control de gestión reforzado', 'Márquelo para trabajo remoto u otro seguimiento cercano.', 'La persona ve Control de gestión, deja pulso diario e informe semanal, y ve su conexión y actividades.'],
+                        ['Control de gestión reforzado', 'Márquelo para trabajo remoto u otro seguimiento cercano.', 'La persona ve Control de gestión, deja pulso diario e informe semanal, y ve su conexión y actividades. El informe debe enviarse antes del lunes. Si se pasa esa fecha, entra al ATS solo para terminarlo.'],
                     ]}
                 />
                 <P>Guardar crea o actualiza. Un usuario no puede borrarse a sí mismo. Eliminar, en la lista, quita el acceso. No borra las fichas que esa persona cargó.</P>
@@ -934,6 +973,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                     'Cliente consulta panel, procesos, candidatos, calendario, reportes y comparador.',
                     'Visor consulta panel, procesos, candidatos, calendario, planeamiento y reportes, sin gestionar altas.',
                     'Si alguien tiene una lista propia de secciones, esa lista manda sobre el rol. Actividad sigue siendo solo de administrador. Planeamiento se conserva para administrador y reclutador.',
+                    'Control de gestión aparece para el administrador y para quien tiene la marca de control reforzado. El detalle del pulso, del informe y del plazo del lunes está en la ayuda de Control de gestión.',
                 ]} />
             </>
         ),
