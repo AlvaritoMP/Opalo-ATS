@@ -65,6 +65,7 @@ const VIEW_NAVIGATION: Record<string, { action: string; summary: string }> = {
     'opsflow-handoffs': { action: 'view_opsflow', summary: 'Abrió envíos OpsFlow' },
     shortlists: { action: 'view_shortlists', summary: 'Abrió shortlists' },
     'user-activity': { action: 'view_user_activity', summary: 'Abrió actividad de usuarios' },
+    'work-control': { action: 'view_work_control', summary: 'Abrió control de gestión' },
 };
 
 export function navigationActivityForView(viewType: string): { action: string; summary: string } | null {

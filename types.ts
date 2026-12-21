@@ -983,6 +983,7 @@ export type Section =
     | 'shortlists'
     | 'intelligence'
     | 'user-activity'
+    | 'work-control'
     | 'users' 
     | 'settings';
 
@@ -1029,6 +1030,8 @@ export interface User {
     allowedClientIds?: string[] | null; // IDs de clientes a los que el usuario tiene acceso (null o undefined = acceso a todos si su rol/permisos lo permiten)
     mattermostUserId?: string;
     mattermostUsername?: string;
+    /** Control reforzado: pulso diario e informe semanal, por ejemplo trabajo remoto. */
+    requiresWorkControl?: boolean;
 }
 
 // Basic definitions for unused types to satisfy compiler

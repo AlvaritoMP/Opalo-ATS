@@ -5,7 +5,7 @@ import { isProcessActive } from './processStatus';
 const DEFAULT_SECTIONS: Record<UserRole, Section[]> = {
     admin: [
         'dashboard', 'intelligence', 'processes', 'archived', 'candidates', 'forms', 'letters',
-        'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs', 'shortlists', 'user-activity', 'users', 'settings',
+        'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs', 'shortlists', 'user-activity', 'work-control', 'users', 'settings',
     ],
     recruiter: [
         'dashboard', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters',
@@ -31,6 +31,15 @@ export function getVisibleSectionsForUser(user: User | null): Section[] {
     }
     if (user.role !== 'admin') {
         sections = sections.filter(s => s !== 'user-activity');
+    }
+    if (user.role === 'admin' && !sections.includes('work-control')) {
+        sections = [...sections, 'work-control'];
+    }
+    if (user.requiresWorkControl && !sections.includes('work-control')) {
+        sections = [...sections, 'work-control'];
+    }
+    if (user.role !== 'admin' && !user.requiresWorkControl) {
+        sections = sections.filter(s => s !== 'work-control');
     }
     if ((user.role === 'admin' || user.role === 'recruiter') && !sections.includes('planning')) {
         sections = [...sections, 'planning'];

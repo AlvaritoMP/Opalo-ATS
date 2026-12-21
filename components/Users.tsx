@@ -75,6 +75,7 @@ export const Users: React.FC = () => {
                                     <th scope="col" className="px-3 md:px-6 py-3">Mattermost</th>
                                     <th scope="col" className="px-3 md:px-6 py-3">Rol</th>
                                     <th scope="col" className="px-3 md:px-6 py-3">Permisos</th>
+                                    <th scope="col" className="px-3 md:px-6 py-3">Control</th>
                                     <th scope="col" className="px-3 md:px-6 py-3"><span className="sr-only">Acciones</span></th>
                                 </tr>
                             </thead>
@@ -119,6 +120,13 @@ export const Users: React.FC = () => {
                                                 </div>
                                             ) : (
                                                 <span className="text-xs text-gray-500">Por defecto</span>
+                                            )}
+                                        </td>
+                                        <td className="px-3 md:px-6 py-4">
+                                            {user.requiresWorkControl ? (
+                                                <span className="px-2 py-1 text-xs font-medium rounded-full bg-amber-100 text-amber-800">Reforzado</span>
+                                            ) : (
+                                                <span className="text-xs text-gray-400">Normal</span>
                                             )}
                                         </td>
                                         <td className="px-3 md:px-6 py-4 text-right">

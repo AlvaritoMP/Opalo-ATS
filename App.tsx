@@ -43,6 +43,7 @@ import { ReportsView } from './components/ReportsView';
 import { Settings } from './components/Settings';
 import { Users } from './components/Users';
 import { UserActivityView } from './components/UserActivityView';
+import { WorkControlView } from './components/WorkControlView';
 import { Candidates as CandidatesView } from './components/Candidates';
 import { Forms } from './components/Forms';
 import { CalendarView } from './components/CalendarView';
@@ -58,7 +59,8 @@ import { ToastContainer } from './components/Toast';
 import { MessagingBar } from './components/MessagingBar';
 import { UserAlertsPanel } from './components/UserAlertsPanel';
 import { AppHelpManual, helpSectionIdForView } from './components/AppHelpManual';
-import { LayoutDashboard, Briefcase, FileText, Settings as SettingsIcon, Users as UsersIcon, ChevronsLeft, ChevronsRight, BarChart2, Calendar, CalendarDays, LogOut, X, Archive, RefreshCw, Menu, Grid3x3, Send, Brain, Activity, CircleHelp, Presentation } from 'lucide-react';
+import { LayoutDashboard, Briefcase, FileText, Settings as SettingsIcon, Users as UsersIcon, ChevronsLeft, ChevronsRight, BarChart2, Calendar, CalendarDays, LogOut, X, Archive, RefreshCw, Menu, Grid3x3, Send, Brain, Activity, CircleHelp, Presentation, ClipboardList } from 'lucide-react';
+import { WORK_CONTROL_HEARTBEAT_MS } from './lib/workControl';
 import { CandidateComparator } from './components/CandidateComparator';
 
 
@@ -388,7 +390,7 @@ const getVisibleSections = (user: User | null): Section[] => {
         sections = [...user.visibleSections];
     } else {
         const defaultSections: Record<UserRole, Section[]> = {
-            admin: ['dashboard', 'intelligence', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters', 'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs', 'user-activity', 'users', 'settings'],
+            admin: ['dashboard', 'intelligence', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters', 'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs', 'user-activity', 'work-control', 'users', 'settings'],
             recruiter: ['dashboard', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters', 'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs'],
             client: ['dashboard', 'processes', 'candidates', 'calendar', 'reports', 'compare'],
             viewer: ['dashboard', 'processes', 'candidates', 'calendar', 'planning', 'reports']
@@ -404,6 +406,15 @@ const getVisibleSections = (user: User | null): Section[] => {
     }
     if (user.role !== 'admin') {
         sections = sections.filter(s => s !== 'user-activity');
+    }
+    if (user.role === 'admin' && !sections.includes('work-control')) {
+        sections = [...sections, 'work-control'];
+    }
+    if (user.requiresWorkControl && !sections.includes('work-control')) {
+        sections = [...sections, 'work-control'];
+    }
+    if (user.role !== 'admin' && !user.requiresWorkControl) {
+        sections = sections.filter(s => s !== 'work-control');
     }
     if ((user.role === 'admin' || user.role === 'recruiter') && !sections.includes('planning')) {
         sections = [...sections, 'planning'];
@@ -511,6 +522,7 @@ const Sidebar: React.FC = () => {
                 {canSeeSection('letters') && <NavItem icon={FileText} label={getLabel('sidebar_letters', 'Cartas')} view="letters" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
                 {canSeeSection('calendar') && <NavItem icon={Calendar} label={getLabel('sidebar_calendar', 'Calendario')} view="calendar" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
                 {canSeeSection('planning') && <NavItem icon={CalendarDays} label={getLabel('sidebar_planning', 'Planeamiento')} view="planning" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
+                {canSeeSection('work-control') && <NavItem icon={ClipboardList} label={getLabel('sidebar_work_control', 'Control de gestión')} view="work-control" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
                 {canSeeSection('reports') && <NavItem icon={BarChart2} label={getLabel('sidebar_reports', 'Reportes')} view="reports" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
                 {canSeeSection('compare') && <NavItem icon={BarChart2} label={getLabel('sidebar_compare', 'Comparador')} view="compare" currentView={state.view.type} setView={actions.setView} isCollapsed={isCollapsed} />}
             </nav>
@@ -2366,6 +2378,24 @@ const App: React.FC = () => {
             window.addEventListener(eventName, onActivity, { passive: true });
         }
 
+        let lastHeartbeat = 0;
+        const beat = () => {
+            const user = stateRef.current.currentUser;
+            if (!user?.requiresWorkControl) return;
+            const now = Date.now();
+            if (now - lastHeartbeat < WORK_CONTROL_HEARTBEAT_MS) return;
+            lastHeartbeat = now;
+            logUserActivitySafe({
+                userId: user.id,
+                userName: user.name,
+                category: 'session',
+                action: 'heartbeat',
+                summary: 'Sigue conectado',
+            });
+        };
+        beat();
+        const heartbeatId = window.setInterval(beat, WORK_CONTROL_HEARTBEAT_MS);
+
         const intervalId = window.setInterval(() => {
             if (isSessionExpired()) {
                 const user = stateRef.current.currentUser;
@@ -2392,6 +2422,7 @@ const App: React.FC = () => {
                 window.removeEventListener(eventName, onActivity);
             }
             window.clearInterval(intervalId);
+            window.clearInterval(heartbeatId);
         };
     }, [state.currentUser?.id]);
 
@@ -2433,6 +2464,7 @@ const App: React.FC = () => {
                 'letters': 'letters',
                 'calendar': 'calendar',
                 'planning': 'planning',
+                'work-control': 'work-control',
                 'reports': 'reports',
                 'compare': 'compare',
                 'users': 'users',
@@ -2468,6 +2500,7 @@ const App: React.FC = () => {
             case 'letters': return <Letters />;
             case 'calendar': return <CalendarView />;
             case 'planning': return <TeamPlanningView />;
+            case 'work-control': return <WorkControlView />;
             case 'candidates': return <CandidatesView />;
             case 'compare': return <CandidateComparator />;
             case 'users': return <Users />;

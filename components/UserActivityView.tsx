@@ -182,6 +182,7 @@ export const UserActivityView: React.FC = () => {
                 if (filterUser ? !eventBelongsToUser(event, filterUser) : event.userId !== userFilter) return false;
             }
             if (categoryFilter && event.category !== categoryFilter) return false;
+            if (event.action === 'heartbeat') return false;
             return true;
         });
     }, [events, userFilter, categoryFilter, state.users]);

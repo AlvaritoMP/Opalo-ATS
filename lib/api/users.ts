@@ -6,6 +6,8 @@ import { dedupedRead, invalidateDedupedRead, REST_PAGE_SIZE } from './readDedup'
 
 const USERS_CACHE_KEY = `users:${APP_NAME}`;
 const USER_COLUMNS =
+    'id, name, email, role, password_hash, avatar_url, permissions, visible_sections, allowed_client_ids, mattermost_user_id, mattermost_username, requires_work_control, app_name';
+const USER_COLUMNS_MATTERMOST =
     'id, name, email, role, password_hash, avatar_url, permissions, visible_sections, allowed_client_ids, mattermost_user_id, mattermost_username, app_name';
 const USER_COLUMNS_CORE =
     'id, name, email, role, password_hash, avatar_url, permissions, visible_sections, allowed_client_ids, app_name';
@@ -27,6 +29,7 @@ function dbToUser(dbUser: any): User {
                 : undefined,
         mattermostUserId: dbUser.mattermost_user_id || undefined,
         mattermostUsername: dbUser.mattermost_username || undefined,
+        requiresWorkControl: dbUser.requires_work_control === true,
     };
 }
 
@@ -45,7 +48,23 @@ function userToDb(user: Partial<User>): any {
         dbUser.allowed_client_ids =
             user.allowedClientIds.length > 0 ? user.allowedClientIds : null;
     }
+    if (user.requiresWorkControl !== undefined) {
+        dbUser.requires_work_control = Boolean(user.requiresWorkControl);
+    }
     return dbUser;
+}
+
+async function selectUsersWithFallback(
+    run: (columns: string) => PromiseLike<{ data: any; error: any }>,
+): Promise<{ data: any; error: any }> {
+    let result = await run(USER_COLUMNS);
+    if (result.error && isMissingColumnError(result.error)) {
+        result = await run(USER_COLUMNS_MATTERMOST);
+    }
+    if (result.error && isMissingColumnError(result.error)) {
+        result = await run(USER_COLUMNS_CORE);
+    }
+    return result;
 }
 
 function normalizeEmail(email: string): string {
@@ -106,6 +125,9 @@ export const usersApi = {
 
         let { rows, error } = await load(USER_COLUMNS);
         if (error && isMissingColumnError(error)) {
+            ({ rows, error } = await load(USER_COLUMNS_MATTERMOST));
+        }
+        if (error && isMissingColumnError(error)) {
             ({ rows, error } = await load(USER_COLUMNS_CORE));
         }
         if (error) throw error;
@@ -114,12 +136,12 @@ export const usersApi = {
 
     // Obtener un usuario por ID (solo de esta app)
     async getById(id: string): Promise<User | null> {
-        const { data, error } = await supabase
+        const { data, error } = await selectUsersWithFallback(columns => supabase
             .from('users')
-            .select(USER_COLUMNS)
+            .select(columns)
             .eq('id', id)
             .eq('app_name', APP_NAME)
-            .maybeSingle();
+            .maybeSingle());
         
         if (error) throw error;
         return data ? dbToUser(data) : null;
@@ -127,12 +149,12 @@ export const usersApi = {
 
     // Obtener usuario por email (solo de esta app)
     async getByEmail(email: string): Promise<User | null> {
-        const { data, error } = await supabase
+        const { data, error } = await selectUsersWithFallback(columns => supabase
             .from('users')
-            .select(USER_COLUMNS)
+            .select(columns)
             .eq('email', normalizeEmail(email))
             .eq('app_name', APP_NAME)
-            .maybeSingle();
+            .maybeSingle());
         
         if (error) throw error;
         return data ? dbToUser(data) : null;
@@ -159,11 +181,20 @@ export const usersApi = {
             dbData.password_hash = `local-disabled:${crypto.randomUUID()}`;
         }
 
-        const { data, error } = await supabase
+        let { data, error } = await supabase
             .from('users')
             .insert(dbData)
             .select(USER_COLUMNS)
             .single();
+
+        if (error && isMissingColumnError(error) && dbData.requires_work_control !== undefined) {
+            delete dbData.requires_work_control;
+            ({ data, error } = await supabase
+                .from('users')
+                .insert(dbData)
+                .select(USER_COLUMNS_MATTERMOST)
+                .single());
+        }
         
         if (error) {
             throw new Error(formatUsersApiError(error, 'create'));
@@ -197,13 +228,27 @@ export const usersApi = {
         }
         // No permitir cambiar app_name
         delete dbData.app_name;
-        const { data, error } = await supabase
+        let { data, error } = await supabase
             .from('users')
             .update(dbData)
             .eq('id', id)
             .eq('app_name', APP_NAME) // Asegurar que solo se actualicen usuarios de esta app
             .select(USER_COLUMNS)
             .single();
+
+        if (error && isMissingColumnError(error) && dbData.requires_work_control !== undefined) {
+            delete dbData.requires_work_control;
+            ({ data, error } = await supabase
+                .from('users')
+                .update(dbData)
+                .eq('id', id)
+                .eq('app_name', APP_NAME)
+                .select(USER_COLUMNS_MATTERMOST)
+                .single());
+            if (!error) {
+                throw new Error('Ejecute MIGRATION_ADD_WORK_CONTROL.sql en Supabase para activar el control de gestión reforzado.');
+            }
+        }
         
         if (error) {
             throw new Error(formatUsersApiError(error, 'update'));

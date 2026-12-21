@@ -106,7 +106,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
 
 // Secciones visibles por defecto según rol
 const DEFAULT_ROLE_SECTIONS: Record<UserRole, Section[]> = {
-    admin: ['dashboard', 'intelligence', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters', 'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs', 'user-activity', 'users', 'settings'],
+    admin: ['dashboard', 'intelligence', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters', 'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs', 'user-activity', 'work-control', 'users', 'settings'],
     recruiter: ['dashboard', 'processes', 'shortlists', 'archived', 'candidates', 'forms', 'letters', 'calendar', 'planning', 'reports', 'compare', 'bulk-processes', 'opsflow-handoffs'],
     client: ['dashboard', 'processes', 'candidates', 'calendar', 'reports', 'compare'],
     viewer: ['dashboard', 'processes', 'candidates', 'calendar', 'planning', 'reports']
@@ -129,6 +129,7 @@ const SECTION_LABELS: Record<Section, string> = {
     'opsflow-handoffs': 'Envíos OpsFlow',
     'shortlists': 'Shortlists',
     'user-activity': 'Actividad de usuarios',
+    'work-control': 'Control de gestión',
     'users': 'Usuarios',
     'settings': 'Configuración'
 };
@@ -181,6 +182,7 @@ export const UserEditorModal: React.FC<UserEditorModalProps> = ({ user, onClose 
     const [clients, setClients] = useState<Client[]>([]);
     const [restrictClients, setRestrictClients] = useState(Array.isArray(user?.allowedClientIds) && user?.allowedClientIds !== null);
     const [allowedClientIds, setAllowedClientIds] = useState<string[]>(user?.allowedClientIds || []);
+    const [requiresWorkControl, setRequiresWorkControl] = useState(user?.requiresWorkControl === true);
     const avatarInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -279,7 +281,8 @@ export const UserEditorModal: React.FC<UserEditorModalProps> = ({ user, onClose 
             avatarUrl,
             permissions: useCustomPermissions ? permissions : undefined,
             visibleSections: useCustomSections ? visibleSections : undefined,
-            allowedClientIds: restrictClients ? allowedClientIds : undefined
+            allowedClientIds: restrictClients ? allowedClientIds : undefined,
+            requiresWorkControl,
         };
 
         if (password) {
@@ -379,6 +382,23 @@ export const UserEditorModal: React.FC<UserEditorModalProps> = ({ user, onClose 
                             <p className="mt-1 text-xs text-gray-500">
                                 El rol define los permisos por defecto. Puedes personalizarlos abajo.
                             </p>
+                        </div>
+
+                        <div className="border-t pt-4 mt-4">
+                            <label className="flex items-start gap-2 text-sm text-gray-700">
+                                <input
+                                    type="checkbox"
+                                    checked={requiresWorkControl}
+                                    onChange={e => setRequiresWorkControl(e.target.checked)}
+                                    className="mt-0.5 rounded text-primary-600 focus:ring-primary-500"
+                                />
+                                <span>
+                                    <span className="font-medium">Requiere control de gestión reforzado</span>
+                                    <span className="block text-xs text-gray-500 mt-1">
+                                        Úselo para trabajo remoto u otros casos que necesiten pulso diario e informe semanal. La persona verá su tiempo de conexión y su historial de actividades.
+                                    </span>
+                                </span>
+                            </label>
                         </div>
 
                         {/* Sección de Acceso a Clientes */}

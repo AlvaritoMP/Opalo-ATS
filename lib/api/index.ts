@@ -20,6 +20,7 @@ export * from './mattermostChat';
 export * from './userAlerts';
 export * from './userActivity';
 export * from './workPlanning';
+export * from './workControl';
 export { bulkTableTemplatesApi } from './bulkTableTemplates';
 export {
     persuasionProcessRevision,

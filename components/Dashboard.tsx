@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useAppState } from '../App';
 import { SectionHelpButton } from './AppHelpManual';
+import { WorkControlBanner } from './WorkControlBanner';
 import { Briefcase, Users, FileText, CheckCircle, Calendar, Grid3x3, Phone, TrendingUp, UserCheck, Headphones, UserPlus, MessageCircle, Mail, Clock, Target, Zap, RefreshCw } from 'lucide-react';
 import { Tooltip, Legend, BarChart, CartesianGrid, XAxis, YAxis, Bar, LineChart, Line, ComposedChart, Cell } from 'recharts';
 import { Candidate, Process } from '../types';
@@ -1215,6 +1216,7 @@ export const Dashboard: React.FC = () => {
 
     return (
         <div className="p-4 md:p-8 bg-gray-50/50 min-h-full overflow-y-auto">
+            <WorkControlBanner />
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4 md:mb-6">
                 <h1 className="text-2xl md:text-3xl font-bold text-gray-800">{getLabel('sidebar_dashboard', 'Panel')}</h1>
                 <div className="flex items-center gap-3 shrink-0">
