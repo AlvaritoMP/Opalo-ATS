@@ -13,6 +13,14 @@ export const WORK_CONTROL_LOCK_EVENT = 'opalo-work-control-lock-refresh';
 
 export type WorkControlReportStatus = 'draft' | 'submitted' | 'reviewed';
 
+export interface WorkControlEvidence {
+    id: string;
+    name: string;
+    mime: string;
+    url: string;
+    uploadedAt: string;
+}
+
 export interface WorkControlProcessEntry {
     processId: string;
     processTitle: string;
@@ -26,6 +34,7 @@ export interface WorkControlProcessEntry {
     clientCoordination: string;
     positionsCovered: number;
     interviewsThisWeek: number;
+    evidence: WorkControlEvidence[];
 }
 
 export interface WorkControlDayConnection {
@@ -42,6 +51,7 @@ export interface WorkControlMonitoringSnapshot {
     totalActions: number;
     interviewsInCalendar: number;
     capturedAt: string;
+    weeklyEvidence?: WorkControlEvidence[];
 }
 
 export interface WorkControlDailyPulse {
@@ -71,6 +81,7 @@ export interface WorkControlWeeklyReport {
     weeklySummary?: string;
     processEntries: WorkControlProcessEntry[];
     monitoringSnapshot: WorkControlMonitoringSnapshot;
+    weeklyEvidence: WorkControlEvidence[];
     submittedAt?: string;
     reviewedAt?: string;
     reviewedBy?: string;
@@ -206,6 +217,7 @@ export function emptyProcessEntry(process: Process, clientName: string): WorkCon
         clientCoordination: '',
         positionsCovered: process.hiredCandidateIds?.length || 0,
         interviewsThisWeek: 0,
+        evidence: [],
     };
 }
 
@@ -229,6 +241,7 @@ export function mergeProcessEntries(
             status: process.status,
             interviewsThisWeek: saved?.interviewsThisWeek ?? interviewsByProcess[process.id] ?? 0,
             positionsCovered: saved?.positionsCovered ?? (process.hiredCandidateIds?.length || 0),
+            evidence: Array.isArray(saved?.evidence) ? saved.evidence : [],
         };
     });
 }
@@ -304,6 +317,7 @@ export function computeWeekMonitoring(
         totalActions: days.reduce((sum, day) => sum + day.actionCount, 0),
         interviewsInCalendar,
         capturedAt: new Date(now).toISOString(),
+        weeklyEvidence: [],
     };
 }
 

@@ -864,11 +864,13 @@ const SCREEN_SECTIONS: HelpSection[] = [
                 <Ol items={[
                     'Abra Control de gestión. Si el plazo ya venció, la semana vencida aparece fija y no se puede cambiar.',
                     'Lea primero el bloque de seguimiento: conexión por día, primera y última actividad, cantidad de acciones, pulso diario, entrevistas del calendario e historial. Esos números son los que la administración también ve. Úselos para cotejar el reporte.',
-                    'En cada proceso vigente escriba el avance logrado, el plan, las coordinaciones con el cliente y la fecha en que planea presentar finalistas. Ajuste posiciones cubiertas y entrevistas de ese proceso si el dato precargado no alcanza.',
-                    'Si un proceso no se movió, marque Sin movimiento esta semana. Así no tiene que inventar un avance.',
-                    'Indique la meta de entrevistas de la semana y cuántas se cumplieron. El calendario muestra un conteo de apoyo.',
+                    'El informe se ve y se llena en una tabla. Cada proceso vigente es una fila. Las columnas son avance, plan, coordinación con el cliente, fecha de finalistas, posiciones cubiertas, entrevistas y sustento.',
+                    'Puede escribir en la celda, o copiar y pegar. Seleccione una celda o, con Mayús, un rango. Ctrl+C copia y Ctrl+V pega. Si copia varias celdas desde Excel, péguelas a partir de la celda seleccionada: el texto se reparte por filas y columnas.',
+                    'Si quiere dejar constancia, pegue una imagen con Ctrl+V o pulse Adjuntar en la columna Sustento de esa fila. También puede adjuntar un PDF u otro archivo de hasta 8 MB. El sustento de la semana completa va en la fila Sustento de la semana, al final de la segunda tabla.',
+                    'Si un proceso no se movió, marque Sin movimiento esta semana. Así no tiene que inventar un avance. Las celdas de esa fila siguen disponibles para pegar.',
+                    'En la tabla de cierre indique la meta de entrevistas de la semana y cuántas se cumplieron. El calendario muestra un conteo de apoyo.',
                     'Si la semana anterior tenía meta, detalle el cumplimiento de esa meta.',
-                    'Escriba el plan de la siguiente semana. El comentario general es opcional.',
+                    'Escriba el plan de la siguiente semana. El comentario general es opcional. Esas filas también se copian y se pegan.',
                     'Guardar borrador deja el informe a medias y no levanta el límite de acceso. Enviar informe lo cierra, lo almacena y, si había plazo vencido, vuelve a abrir el ATS.',
                     'Después de enviado, solo un administrador puede devolverlo a borrador para una corrección.',
                 ]} />
@@ -888,6 +890,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                         ['Cumplimiento de la meta anterior', 'Si se llegó o no a la meta de la semana previa, y por qué.', 'Cierra el compromiso de la semana pasada.'],
                         ['Plan de la siguiente semana', 'Prioridades, presentaciones y coordinaciones previstas.', 'Es el compromiso con el que se abre la semana que viene.'],
                         ['Comentario general', 'Algo que no cabe en un proceso.', 'Es opcional. No reemplaza los campos de cada proceso.'],
+                        ['Sustento', 'Imágenes o archivos que respalden el avance, pegados o adjuntos.', 'Quedan guardados con el informe. El administrador los abre al revisar el borrador o el informe enviado.'],
                     ]}
                 />
                 <H3>Qué ve la persona sobre el seguimiento</H3>
@@ -902,7 +905,7 @@ const SCREEN_SECTIONS: HelpSection[] = [
                 <Ol items={[
                     'El administrador abre Control de gestión y entra a Informes. El filtro En construcción muestra los borradores: informes que la persona empezó y guardó, pero todavía no envió.',
                     'En construcción aparece solo si alguien pulsó Guardar borrador. Si la persona aún no guardó nada, en Control diario el estado sale Pendiente y al abrir esa semana se indica que todavía no empezó.',
-                    'Ver borrador o Abrir muestra lo que lleva escrito, la conexión y las actividades de esa semana. El administrador lee el borrador; no lo completa por la persona.',
+                    'Ver borrador o Abrir muestra la misma tabla, con lo que lleva escrito, el sustento adjunto, la conexión y las actividades de esa semana. El administrador lee el borrador; no lo completa por la persona.',
                     'Enviados y Revisados son los informes ya terminados. Todos junta borradores y enviados.',
                     'El administrador puede marcar Revisado y dejar una nota, o devolver el informe a borrador si falta algo.',
                     'El botón Ayuda del menú, o el de esta pantalla, abre esta explicación. Úsela cuando haya duda sobre el llenado o el plazo del lunes.',

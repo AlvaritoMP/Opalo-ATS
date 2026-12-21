@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAppState } from '../App';
 import { SectionHelpButton } from './AppHelpManual';
+import { WorkControlReportTable } from './WorkControlReportTable';
 import { workControlApi } from '../lib/api/workControl';
 import { userActivityApi, type UserActivityEvent } from '../lib/api/userActivity';
 import { workPlanningApi } from '../lib/api/workPlanning';
@@ -33,6 +34,7 @@ import {
     startOfLimaWeek,
     validateWeeklyReport,
     type WorkControlDailyPulse,
+    type WorkControlEvidence,
     type WorkControlMonitoringSnapshot,
     type WorkControlProcessEntry,
     type WorkControlWeeklyReport,
@@ -191,6 +193,7 @@ export const WorkControlView: React.FC = () => {
     const [previousCompliance, setPreviousCompliance] = useState('');
     const [nextWeekPlan, setNextWeekPlan] = useState('');
     const [weeklySummary, setWeeklySummary] = useState('');
+    const [weeklyEvidence, setWeeklyEvidence] = useState<WorkControlEvidence[]>([]);
 
     const controlledUsers = useMemo(
         () => state.users.filter(user => user.requiresWorkControl).sort((a, b) => a.name.localeCompare(b.name, 'es')),
@@ -328,7 +331,9 @@ export const WorkControlView: React.FC = () => {
             currentReport?.processEntries,
             interviewStats.byProcess,
         );
-        setProcessEntries(currentReport?.status !== 'draft' && currentReport ? currentReport.processEntries : merged);
+        const shownEntries = currentReport?.status !== 'draft' && currentReport ? currentReport.processEntries : merged;
+        setProcessEntries(shownEntries.map(entry => ({ ...entry, evidence: entry.evidence || [] })));
+        setWeeklyEvidence(currentReport?.weeklyEvidence || currentReport?.monitoringSnapshot?.weeklyEvidence || []);
         setInterviewGoal(currentReport?.interviewGoal != null ? String(currentReport.interviewGoal) : '');
         setInterviewsDone(
             currentReport?.interviewsDone != null
@@ -343,10 +348,6 @@ export const WorkControlView: React.FC = () => {
         setPulseNote(todayPulse?.note || '');
         setReviewNote(currentReport?.reviewNote || '');
     }, [subjectUser, subjectProcesses, clientNames, currentReport, interviewStats, pulses, todayKey]);
-
-    const updateEntry = (processId: string, patch: Partial<WorkControlProcessEntry>) => {
-        setProcessEntries(prev => prev.map(entry => entry.processId === processId ? { ...entry, ...patch } : entry));
-    };
 
     const savePulse = async () => {
         if (!currentUser || !isSubject) return;
@@ -407,6 +408,7 @@ export const WorkControlView: React.FC = () => {
                 weeklySummary,
                 processEntries,
                 monitoringSnapshot: liveSnapshot,
+                weeklyEvidence,
                 submittedAt: submit ? new Date().toISOString() : null,
             });
             setNotice(submit ? 'Informe semanal enviado y almacenado.' : 'Borrador guardado.');
@@ -709,156 +711,37 @@ export const WorkControlView: React.FC = () => {
                                         <h2 className="text-sm font-semibold text-gray-800">Informe semanal prediseñado</h2>
                                     </div>
                                     <p className="text-sm text-gray-600">
-                                        Complete un bloque por cada proceso vigente. El sistema ya cargó vacantes, entrevistas del calendario y posiciones cubiertas.
+                                        El informe se ve y se edita en tabla, con una fila por proceso vigente. El sistema ya cargó vacantes, entrevistas del calendario y posiciones cubiertas.
                                     </p>
-
-                                    {processEntries.map(entry => (
-                                        <div key={entry.processId} className="rounded-lg border border-slate-200 p-3 space-y-2">
-                                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                                <div>
-                                                    <p className="text-sm font-semibold text-slate-900">{entry.processTitle}</p>
-                                                    <p className="text-xs text-slate-500">
-                                                        {entry.clientName || 'Sin cliente'} · {entry.vacancies} vacante{entry.vacancies === 1 ? '' : 's'} · cubiertas {entry.positionsCovered}
-                                                    </p>
-                                                </div>
-                                                <label className="flex items-center gap-2 text-xs text-slate-600">
-                                                    <input
-                                                        type="checkbox"
-                                                        disabled={!canEditForm}
-                                                        checked={entry.noMovement}
-                                                        onChange={event => updateEntry(entry.processId, { noMovement: event.target.checked })}
-                                                    />
-                                                    Sin movimiento esta semana
-                                                </label>
-                                            </div>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                                <label className="text-xs text-slate-600">
-                                                    Avance logrado
-                                                    <textarea
-                                                        disabled={!canEditForm || entry.noMovement}
-                                                        value={entry.progress}
-                                                        onChange={event => updateEntry(entry.processId, { progress: event.target.value })}
-                                                        rows={2}
-                                                        className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                                    />
-                                                </label>
-                                                <label className="text-xs text-slate-600">
-                                                    Plan del proceso
-                                                    <textarea
-                                                        disabled={!canEditForm || entry.noMovement}
-                                                        value={entry.plan}
-                                                        onChange={event => updateEntry(entry.processId, { plan: event.target.value })}
-                                                        rows={2}
-                                                        className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                                    />
-                                                </label>
-                                                <label className="text-xs text-slate-600">
-                                                    Coordinaciones con el cliente
-                                                    <textarea
-                                                        disabled={!canEditForm || entry.noMovement}
-                                                        value={entry.clientCoordination}
-                                                        onChange={event => updateEntry(entry.processId, { clientCoordination: event.target.value })}
-                                                        rows={2}
-                                                        className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                                    />
-                                                </label>
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    <label className="text-xs text-slate-600">
-                                                        Presentación de finalistas
-                                                        <input
-                                                            type="date"
-                                                            disabled={!canEditForm || entry.noMovement}
-                                                            value={entry.finalistsPresentationDate}
-                                                            onChange={event => updateEntry(entry.processId, { finalistsPresentationDate: event.target.value })}
-                                                            className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                                        />
-                                                    </label>
-                                                    <label className="text-xs text-slate-600">
-                                                        Posiciones cubiertas
-                                                        <input
-                                                            type="number"
-                                                            min={0}
-                                                            disabled={!canEditForm}
-                                                            value={entry.positionsCovered}
-                                                            onChange={event => updateEntry(entry.processId, { positionsCovered: Number(event.target.value) })}
-                                                            className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                                        />
-                                                    </label>
-                                                    <label className="text-xs text-slate-600 col-span-2">
-                                                        Entrevistas de este proceso
-                                                        <input
-                                                            type="number"
-                                                            min={0}
-                                                            disabled={!canEditForm}
-                                                            value={entry.interviewsThisWeek}
-                                                            onChange={event => updateEntry(entry.processId, { interviewsThisWeek: Number(event.target.value) })}
-                                                            className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                                        />
-                                                    </label>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))}
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                        <label className="text-sm text-gray-700">
-                                            Meta de entrevistas de esta semana
-                                            <input
-                                                type="number"
-                                                min={0}
-                                                disabled={!canEditForm}
-                                                value={interviewGoal}
-                                                onChange={event => setInterviewGoal(event.target.value)}
-                                                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                            />
-                                        </label>
-                                        <label className="text-sm text-gray-700">
-                                            Entrevistas cumplidas
-                                            <input
-                                                type="number"
-                                                min={0}
-                                                disabled={!canEditForm}
-                                                value={interviewsDone}
-                                                onChange={event => setInterviewsDone(event.target.value)}
-                                                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                            />
-                                            <span className="text-xs text-slate-500">El calendario registra {interviewStats.total} esta semana.</span>
-                                        </label>
-                                    </div>
-
-                                    {(previousReport?.interviewGoal != null) && (
-                                        <label className="text-sm text-gray-700 block">
-                                            Cumplimiento de la meta anterior ({previousReport.interviewGoal} entrevistas)
-                                            <textarea
-                                                disabled={!canEditForm}
-                                                value={previousCompliance}
-                                                onChange={event => setPreviousCompliance(event.target.value)}
-                                                rows={2}
-                                                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                            />
-                                        </label>
+                                    {previousReport?.interviewGoal != null && (
+                                        <p className="text-xs text-slate-500">La meta de la semana anterior fue {previousReport.interviewGoal} entrevistas.</p>
                                     )}
-
-                                    <label className="text-sm text-gray-700 block">
-                                        Plan para la siguiente semana
-                                        <textarea
-                                            disabled={!canEditForm}
-                                            value={nextWeekPlan}
-                                            onChange={event => setNextWeekPlan(event.target.value)}
-                                            rows={3}
-                                            className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
+                                    {subjectUser && (
+                                        <WorkControlReportTable
+                                            entries={processEntries}
+                                            canEdit={canEditForm}
+                                            userId={subjectUser.id}
+                                            calendarInterviews={interviewStats.total}
+                                            week={{
+                                                interviewGoal,
+                                                interviewsDone,
+                                                previousCompliance,
+                                                nextWeekPlan,
+                                                weeklySummary,
+                                            }}
+                                            weeklyEvidence={weeklyEvidence}
+                                            onEntriesChange={setProcessEntries}
+                                            onWeekChange={patch => {
+                                                if (patch.interviewGoal != null) setInterviewGoal(patch.interviewGoal);
+                                                if (patch.interviewsDone != null) setInterviewsDone(patch.interviewsDone);
+                                                if (patch.previousCompliance != null) setPreviousCompliance(patch.previousCompliance);
+                                                if (patch.nextWeekPlan != null) setNextWeekPlan(patch.nextWeekPlan);
+                                                if (patch.weeklySummary != null) setWeeklySummary(patch.weeklySummary);
+                                            }}
+                                            onWeeklyEvidenceChange={setWeeklyEvidence}
+                                            onError={setError}
                                         />
-                                    </label>
-                                    <label className="text-sm text-gray-700 block">
-                                        Comentario general de la semana
-                                        <textarea
-                                            disabled={!canEditForm}
-                                            value={weeklySummary}
-                                            onChange={event => setWeeklySummary(event.target.value)}
-                                            rows={2}
-                                            className="mt-1 w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-slate-50"
-                                        />
-                                    </label>
+                                    )}
 
                                     {canEditForm && (
                                         <div className="flex flex-wrap gap-2">

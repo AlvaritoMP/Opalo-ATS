@@ -3,6 +3,7 @@ import { supabase } from '../supabase';
 import { isMissingTableError } from '../supabaseColumnErrors';
 import type {
     WorkControlDailyPulse,
+    WorkControlEvidence,
     WorkControlMonitoringSnapshot,
     WorkControlProcessEntry,
     WorkControlReportStatus,
@@ -17,6 +18,20 @@ const REPORT_SELECT =
 
 function asStringArray(value: unknown): string[] {
     return Array.isArray(value) ? value.map(item => String(item)) : [];
+}
+
+function asEvidence(value: unknown): WorkControlEvidence[] {
+    if (!Array.isArray(value)) return [];
+    return value.map(item => {
+        const row = (item || {}) as Record<string, unknown>;
+        return {
+            id: String(row.id || ''),
+            name: String(row.name || 'sustento'),
+            mime: String(row.mime || ''),
+            url: String(row.url || ''),
+            uploadedAt: String(row.uploadedAt || ''),
+        };
+    }).filter(item => item.url);
 }
 
 function asProcessEntries(value: unknown): WorkControlProcessEntry[] {
@@ -36,6 +51,7 @@ function asProcessEntries(value: unknown): WorkControlProcessEntry[] {
             clientCoordination: String(row.clientCoordination || ''),
             positionsCovered: Number(row.positionsCovered || 0),
             interviewsThisWeek: Number(row.interviewsThisWeek || 0),
+            evidence: asEvidence(row.evidence),
         };
     });
 }
@@ -43,7 +59,9 @@ function asProcessEntries(value: unknown): WorkControlProcessEntry[] {
 function asSnapshot(value: unknown, weekStart: string): WorkControlMonitoringSnapshot {
     const row = (value || {}) as Record<string, unknown>;
     const days = Array.isArray(row.days) ? row.days : [];
-    if (days.length === 0) return emptyMonitoringSnapshot(weekStart);
+    if (days.length === 0) {
+        return { ...emptyMonitoringSnapshot(weekStart), weeklyEvidence: asEvidence(row.weeklyEvidence) };
+    }
     return {
         days: days.map(item => {
             const day = (item || {}) as Record<string, unknown>;
@@ -59,6 +77,7 @@ function asSnapshot(value: unknown, weekStart: string): WorkControlMonitoringSna
         totalActions: Number(row.totalActions || 0),
         interviewsInCalendar: Number(row.interviewsInCalendar || 0),
         capturedAt: String(row.capturedAt || new Date().toISOString()),
+        weeklyEvidence: asEvidence(row.weeklyEvidence),
     };
 }
 
@@ -96,6 +115,7 @@ function mapReport(row: Record<string, unknown>): WorkControlWeeklyReport {
         weeklySummary: row.weekly_summary ? String(row.weekly_summary) : undefined,
         processEntries: asProcessEntries(row.process_entries),
         monitoringSnapshot: asSnapshot(row.monitoring_snapshot, weekStart),
+        weeklyEvidence: asEvidence((row.monitoring_snapshot as Record<string, unknown> | undefined)?.weeklyEvidence),
         submittedAt: row.submitted_at ? String(row.submitted_at) : undefined,
         reviewedAt: row.reviewed_at ? String(row.reviewed_at) : undefined,
         reviewedBy: row.reviewed_by ? String(row.reviewed_by) : undefined,
@@ -218,6 +238,7 @@ export const workControlApi = {
         weeklySummary?: string;
         processEntries: WorkControlProcessEntry[];
         monitoringSnapshot: WorkControlMonitoringSnapshot;
+        weeklyEvidence?: WorkControlEvidence[];
         submittedAt?: string | null;
     }): Promise<WorkControlWeeklyReport> {
         const now = new Date().toISOString();
@@ -237,7 +258,10 @@ export const workControlApi = {
                 next_week_plan: input.nextWeekPlan?.trim() || null,
                 weekly_summary: input.weeklySummary?.trim() || null,
                 process_entries: input.processEntries,
-                monitoring_snapshot: input.monitoringSnapshot,
+                monitoring_snapshot: {
+                    ...input.monitoringSnapshot,
+                    weeklyEvidence: input.weeklyEvidence || [],
+                },
                 submitted_at: input.status === 'draft' ? null : (input.submittedAt || now),
                 updated_at: now,
             }, { onConflict: 'app_name,user_id,week_start' })
