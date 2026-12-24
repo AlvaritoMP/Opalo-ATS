@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Search, Copy, Loader2, Paperclip, MessageSquare } from 'lucide-react';
 import type { BulkQuickReplyProcessEntry } from '../lib/bulkQuickReplies';
 import {
     bulkQuickReplyAttachmentCount,
+    bumpQuickReplyProcessRecency,
+    compareQuickReplyProcessGroups,
     getBulkInfoPinStyle,
     quickReplyCopyKey,
+    readQuickReplyProcessRecency,
 } from '../lib/bulkQuickReplies';
 
 interface BulkQuickRepliesGlobalPanelProps {
@@ -13,6 +16,7 @@ interface BulkQuickRepliesGlobalPanelProps {
     entries: BulkQuickReplyProcessEntry[];
     isLoading?: boolean;
     currentProcessId?: string;
+    currentUserId?: string | null;
     copyingKey?: string | null;
     onCopyReply: (entry: BulkQuickReplyProcessEntry) => void;
 }
@@ -29,14 +33,23 @@ export const BulkQuickRepliesGlobalPanel: React.FC<BulkQuickRepliesGlobalPanelPr
     entries,
     isLoading = false,
     currentProcessId,
+    currentUserId,
     copyingKey,
     onCopyReply,
 }) => {
     const [query, setQuery] = useState('');
+    const [recentProcessIds, setRecentProcessIds] = useState<string[]>(() =>
+        readQuickReplyProcessRecency(currentUserId)
+    );
+    const listRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (!isOpen) setQuery('');
-    }, [isOpen]);
+        if (!isOpen) {
+            setQuery('');
+            return;
+        }
+        setRecentProcessIds(readQuickReplyProcessRecency(currentUserId));
+    }, [isOpen, currentUserId]);
 
     const filteredEntries = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -72,12 +85,15 @@ export const BulkQuickRepliesGlobalPanel: React.FC<BulkQuickRepliesGlobalPanelPr
             items: value.items,
             isCurrent: processId === currentProcessId,
         }));
-        groups.sort((a, b) => {
-            if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-            return a.processTitle.localeCompare(b.processTitle, 'es');
-        });
+        groups.sort((a, b) => compareQuickReplyProcessGroups(a, b, recentProcessIds));
         return groups;
-    }, [filteredEntries, currentProcessId]);
+    }, [filteredEntries, currentProcessId, recentProcessIds]);
+
+    const handleCopyReply = (entry: BulkQuickReplyProcessEntry) => {
+        setRecentProcessIds(bumpQuickReplyProcessRecency(entry.processId, currentUserId));
+        listRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+        onCopyReply(entry);
+    };
 
     if (!isOpen) return null;
 
@@ -134,7 +150,7 @@ export const BulkQuickRepliesGlobalPanel: React.FC<BulkQuickRepliesGlobalPanelPr
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-2 py-2">
+                <div ref={listRef} className="flex-1 overflow-y-auto px-2 py-2">
                     {isLoading && entries.length === 0 ? (
                         <div className="flex flex-col items-center justify-center gap-2 px-2 py-12 text-sm text-gray-500">
                             <Loader2 className="w-5 h-5 animate-spin text-sky-600" />
@@ -182,7 +198,7 @@ export const BulkQuickRepliesGlobalPanel: React.FC<BulkQuickRepliesGlobalPanelPr
                                                 <li key={copyKey}>
                                                     <button
                                                         type="button"
-                                                        onClick={() => onCopyReply(entry)}
+                                                        onClick={() => handleCopyReply(entry)}
                                                         disabled={isCopying}
                                                         className={`w-full text-left rounded-lg border px-3 py-2.5 transition-colors ${style.button} ${
                                                             isCopying ? 'opacity-60 cursor-wait' : 'hover:brightness-95'

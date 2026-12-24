@@ -30,6 +30,60 @@ export function quickReplyCopyKey(processId: string, replyId: string): string {
     return `${processId}:${replyId}`;
 }
 
+const QUICK_REPLY_PROCESS_RECENCY_KEY = 'opalo_bulk_quick_reply_process_recency_v1';
+const QUICK_REPLY_PROCESS_RECENCY_MAX = 80;
+
+function quickReplyProcessRecencyStorageKey(userId?: string | null): string {
+    return `${QUICK_REPLY_PROCESS_RECENCY_KEY}_${userId || 'anon'}`;
+}
+
+/** Procesos cuyas respuestas se copiaron más recientemente, del más reciente al más antiguo. */
+export function readQuickReplyProcessRecency(userId?: string | null): string[] {
+    try {
+        const raw = localStorage.getItem(quickReplyProcessRecencyStorageKey(userId));
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    } catch {
+        return [];
+    }
+}
+
+/** Mueve el proceso al frente de la cola de uso reciente y persiste el orden. */
+export function bumpQuickReplyProcessRecency(
+    processId: string,
+    userId?: string | null
+): string[] {
+    if (!processId) return readQuickReplyProcessRecency(userId);
+    const next = [
+        processId,
+        ...readQuickReplyProcessRecency(userId).filter(id => id !== processId),
+    ].slice(0, QUICK_REPLY_PROCESS_RECENCY_MAX);
+    try {
+        localStorage.setItem(quickReplyProcessRecencyStorageKey(userId), JSON.stringify(next));
+    } catch {
+        /* ignore quota / private mode */
+    }
+    return next;
+}
+
+export function compareQuickReplyProcessGroups(
+    a: { processId: string; processTitle: string; isCurrent: boolean },
+    b: { processId: string; processTitle: string; isCurrent: boolean },
+    recentProcessIds: string[]
+): number {
+    const aRank = recentProcessIds.indexOf(a.processId);
+    const bRank = recentProcessIds.indexOf(b.processId);
+    if (aRank !== -1 || bRank !== -1) {
+        if (aRank === -1) return 1;
+        if (bRank === -1) return -1;
+        return aRank - bRank;
+    }
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    return a.processTitle.localeCompare(b.processTitle, 'es');
+}
+
 export function collectQuickRepliesFromProcesses(
     processes: Process[],
     options?: { currentProcessId?: string }

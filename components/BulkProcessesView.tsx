@@ -9483,6 +9483,7 @@ export const BulkProcessesView: React.FC<BulkProcessesViewProps> = ({
                 entries={allQuickReplyEntries}
                 isLoading={isLoadingGlobalQuickReplies}
                 currentProcessId={process?.id}
+                currentUserId={state.currentUser?.id}
                 copyingKey={copyingQuickReplyId}
                 onCopyReply={handleCopyQuickReplyEntry}
             />
